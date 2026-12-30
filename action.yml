@@ -1,0 +1,53 @@
+name: bloodoas
+description: Catch breaking OpenAPI changes, explain them, and show how to restore compatibility.
+branding:
+  icon: shield
+  color: purple
+inputs:
+  base:
+    description: Base OpenAPI spec path (or git ref:path once fetched, e.g. origin/main:openapi.yaml)
+    required: true
+  revision:
+    description: Revised OpenAPI spec path
+    required: true
+  fail-on:
+    description: Lowest level that fails the job (error, warn or never)
+    required: false
+    default: error
+  config:
+    description: Optional path to a bloodoas.yaml policy file
+    required: false
+    default: ""
+  version:
+    description: bloodoas release tag to download
+    required: false
+    default: v0.1.0
+runs:
+  using: composite
+  steps:
+    - name: Run bloodoas
+      shell: bash
+      env:
+        BLOODOAS_BASE: ${{ inputs.base }}
+        BLOODOAS_REVISION: ${{ inputs.revision }}
+        BLOODOAS_FAIL_ON: ${{ inputs.fail-on }}
+        BLOODOAS_CONFIG: ${{ inputs.config }}
+        BLOODOAS_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        repo="${BLOODOAS_REPO:-mddarmawan/bloodoas}"
+        os="$(uname -s)"
+        arch="$(uname -m)"
+        case "$os-$arch" in
+          Linux-x86_64) asset="bloodoas-linux-x64" ;;
+          Linux-aarch64) asset="bloodoas-linux-arm64" ;;
+          Darwin-arm64) asset="bloodoas-macos-arm64" ;;
+          *) echo "bloodoas: unsupported runner $os-$arch" >&2; exit 2 ;;
+        esac
+        bin_dir="${RUNNER_TEMP:-/tmp}/bloodoas-bin"
+        mkdir -p "$bin_dir"
+        curl -fsSL "https://github.com/${repo}/releases/download/${BLOODOAS_VERSION}/${asset}" -o "$bin_dir/bloodoas"
+        chmod +x "$bin_dir/bloodoas"
+        args=(check "$BLOODOAS_BASE" "$BLOODOAS_REVISION" --fail-on "$BLOODOAS_FAIL_ON")
+        if [ -n "$BLOODOAS_CONFIG" ]; then args+=(--config "$BLOODOAS_CONFIG"); fi
+        "$bin_dir/bloodoas" "${args[@]}"
