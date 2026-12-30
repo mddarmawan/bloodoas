@@ -23,6 +23,9 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     let findings: Vec<Finding> = []
     check_operation_removed(old, new, mut findings)
     check_response_removed(old, new, mut findings)
+    check_required_request_field_added(old, new, mut findings)
+    check_response_property_removed(old, new, mut findings)
+    check_property_type_changed(old, new, mut findings)
     findings
 }
 
@@ -48,6 +51,9 @@ pub fn check_with_policy(old: Value, new: Value, policy: Policy) -> Vec<Finding>
                 path: f.path.clone(),
                 method: f.method.clone(),
                 response_code: f.response_code.clone(),
+                field: f.field.clone(),
+                pointer: f.pointer.clone(),
+                old_pointer: f.old_pointer.clone(),
                 subject: f.subject.clone(),
                 message: f.message.clone(),
             })
@@ -57,35 +63,47 @@ pub fn check_with_policy(old: Value, new: Value, policy: Policy) -> Vec<Finding>
 }
 
 priv fn operation_exists(new: Value, path: str, method: str) -> bool {
-    let paths = map_get(new, "paths") ?? .Null
-    let item = map_get(paths, path) ?? .Null
-    let op = map_get(item, method) ?? .Null
-    if op is .Map { .. } { return true }
-    false
+    match map_lookup(new, "paths") {
+        .Some(paths) => match map_lookup(paths, path) {
+            .Some(item) => match map_lookup(item, method) {
+                .Some(op) => op is .Map { .. },
+                .None => false,
+            },
+            .None => false,
+        },
+        .None => false,
+    }
 }
 
 priv fn check_operation_removed(old: Value, new: Value, mut findings: Vec<Finding>) {
-    let old_paths = map_get(old, "paths") ?? .Null
-    if old_paths is .Map { entries } {
-        for pe in entries {
-            if !pe.key.starts_with("/") { continue }
-            if pe.value is .Map { entries } {
-                for op in entries {
-                    if !is_http_method(op.key) { continue }
-                    if operation_exists(new, pe.key, op.key) { continue }
-                    let subject = "${method_upper(op.key)} ${pe.key}"
-                    findings.push(Finding {
-                        rule: "operation-removed",
-                        severity: .Error,
-                        path: pe.key.clone(),
-                        method: op.key.clone(),
-                        response_code: "",
-                        subject,
-                        message: "Operation $subject was removed; clients that call it will get 404 or 405. Run `bloodoas fix` to restore it.",
-                    })
+    match map_lookup(old, "paths") {
+        .Some(old_paths) => {
+            if old_paths is .Map { entries } {
+                for pe in entries {
+                    if !pe.key.starts_with("/") { continue }
+                    if pe.value is .Map { entries } {
+                        for op in entries {
+                            if !is_http_method(op.key) { continue }
+                            if operation_exists(new, pe.key, op.key) { continue }
+                            let subject = "${method_upper(op.key)} ${pe.key}"
+                            findings.push(Finding {
+                                rule: "operation-removed",
+                                severity: .Error,
+                                path: pe.key.clone(),
+                                method: op.key.clone(),
+                                response_code: "",
+                                field: "",
+                                pointer: operation_pointer(pe.key, op.key),
+                                old_pointer: "",
+                                subject,
+                                message: "Operation $subject was removed; clients that call it will get 404 or 405. Run `bloodoas fix` to restore it.",
+                            })
+                        }
+                    }
                 }
             }
-        }
+        },
+        .None => {},
     }
 }
 
@@ -97,7 +115,7 @@ priv fn check_response_removed(old: Value, new: Value, mut findings: Vec<Finding
             if pe.value is .Map { entries } {
                 for op in entries {
                     if !is_http_method(op.key) { continue }
-                    let new_op = op_in(new, pe.key, op.key)
+                    let new_op = pointer_get(new, operation_pointer(pe.key, op.key)) ?? .Null
                     if !(new_op is .Map { .. }) { continue }
                     let old_responses = map_get(op.value, "responses") ?? .Null
                     let new_responses = map_get(new_op, "responses") ?? .Null
@@ -106,12 +124,16 @@ priv fn check_response_removed(old: Value, new: Value, mut findings: Vec<Finding
                             if r.key.starts_with("x-") { continue }
                             if map_has(new_responses, r.key) { continue }
                             let subject = "${method_upper(op.key)} ${pe.key} response ${r.key}"
+                            let op_ptr = operation_pointer(pe.key, op.key)
                             findings.push(Finding {
                                 rule: "response-removed",
                                 severity: .Error,
                                 path: pe.key.clone(),
                                 method: op.key.clone(),
                                 response_code: r.key.clone(),
+                                field: "",
+                                pointer: "$op_ptr/responses/${pointer_escape(r.key)}",
+                                old_pointer: "",
                                 subject,
                                 message: "Response '${r.key}' of ${method_upper(op.key)} ${pe.key} was removed; clients that handle it lose the documented contract. Run `bloodoas fix` to restore it.",
                             })
@@ -120,6 +142,145 @@ priv fn check_response_removed(old: Value, new: Value, mut findings: Vec<Finding
                 }
             }
         }
+    }
+}
+
+priv fn check_required_request_field_added(old: Value, new: Value, mut findings: Vec<Finding>) {
+    for op in common_operations(old, new) {
+        let old_uses = collect_schemas(old, op.path, op.method)
+        let new_uses = collect_schemas(new, op.path, op.method)
+        for ou in old_uses {
+            if ou.response_code != "" { continue }
+            let found = find_use(new_uses, ou.media, "")
+            if found is .Some(nu) {
+                let old_schema = pointer_get(old, ou.pointer) ?? .Null
+                let new_schema = pointer_get(new, nu.pointer) ?? .Null
+                let old_req = string_list(map_get(old_schema, "required") ?? .Null)
+                let new_req = string_list(map_get(new_schema, "required") ?? .Null)
+                for name in new_req {
+                    if string_list_has(old_req, name) { continue }
+                    let verb = method_upper(op.method)
+                    let subject = "$verb ${op.path} request field '$name' is now required"
+                    findings.push(Finding {
+                        rule: "required-request-field-added",
+                        severity: .Error,
+                        path: op.path.clone(),
+                        method: op.method.clone(),
+                        response_code: "",
+                        field: name.clone(),
+                        pointer: nu.pointer.clone(),
+                        old_pointer: ou.pointer.clone(),
+                        subject,
+                        message: "Request field '$name' on $verb ${op.path} is required now but optional (or absent) before; clients that do not send it will get a validation error. Run `bloodoas fix` to make it optional again.",
+                    })
+                }
+            }
+        }
+    }
+}
+
+priv fn check_response_property_removed(old: Value, new: Value, mut findings: Vec<Finding>) {
+    for op in common_operations(old, new) {
+        let old_uses = collect_schemas(old, op.path, op.method)
+        let new_uses = collect_schemas(new, op.path, op.method)
+        for ou in old_uses {
+            if ou.response_code == "" { continue }
+            let found = find_use(new_uses, ou.media, ou.response_code)
+            if found is .Some(nu) {
+                let old_schema = pointer_get(old, ou.pointer) ?? .Null
+                let new_schema = pointer_get(new, nu.pointer) ?? .Null
+                let old_props = map_get(old_schema, "properties") ?? .Null
+                let new_props = map_get(new_schema, "properties") ?? .Null
+                if old_props is .Map { entries } {
+                    if new_props is .Map { .. } {
+                        for pe in entries {
+                            if map_has(new_props, pe.key) { continue }
+                            let verb = method_upper(op.method)
+                            let subject = "$verb ${op.path} response ${ou.response_code} property '${pe.key}' removed"
+                            findings.push(Finding {
+                                rule: "response-property-removed",
+                                severity: .Error,
+                                path: op.path.clone(),
+                                method: op.method.clone(),
+                                response_code: ou.response_code.clone(),
+                                field: pe.key.clone(),
+                                pointer: nu.pointer.clone(),
+                                old_pointer: ou.pointer.clone(),
+                                subject,
+                                message: "Response property '${pe.key}' of $verb ${op.path} (${ou.response_code}) was removed; clients that read it lose a documented field. Run `bloodoas fix` to restore it.",
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn check_property_type_changed(old: Value, new: Value, mut findings: Vec<Finding>) {
+    for op in common_operations(old, new) {
+        let old_uses = collect_schemas(old, op.path, op.method)
+        let new_uses = collect_schemas(new, op.path, op.method)
+        for ou in old_uses {
+            let found = find_use(new_uses, ou.media, ou.response_code)
+            if found is .Some(nu) {
+                check_type_changed_pair(old, new, op, ou, nu, mut findings)
+            }
+        }
+    }
+}
+
+priv fn check_type_changed_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    mut findings: Vec<Finding>,
+) {
+    let old_schema = pointer_get(old, ou.pointer) ?? .Null
+    let new_schema = pointer_get(new, nu.pointer) ?? .Null
+    let old_props = map_get(old_schema, "properties") ?? .Null
+    let new_props = map_get(new_schema, "properties") ?? .Null
+    if old_props is .Map { entries } {
+        if new_props is .Map { .. } {
+            for pe in entries {
+                if !map_has(new_props, pe.key) { continue }
+                let old_raw = "${ou.pointer}/properties/${pointer_escape(pe.key)}"
+                let new_raw = "${nu.pointer}/properties/${pointer_escape(pe.key)}"
+                let old_ptr = resolve_pointer(old, old_raw) ?? old_raw.clone()
+                let new_ptr = resolve_pointer(new, new_raw) ?? new_raw.clone()
+                let old_node = pointer_get(old, old_ptr) ?? .Null
+                let new_node = pointer_get(new, new_ptr) ?? .Null
+                let old_type = str_or_empty(map_get(old_node, "type") ?? .Null)
+                let new_type = str_or_empty(map_get(new_node, "type") ?? .Null)
+                if old_type.len() == 0 || new_type.len() == 0 || old_type == new_type {
+                    continue
+                }
+                let verb = method_upper(op.method)
+                let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
+                let subject = "$verb ${op.path} $where_text property '${pe.key}' type changed ($old_type -> $new_type)"
+                findings.push(Finding {
+                    rule: "property-type-changed",
+                    severity: .Error,
+                    path: op.path.clone(),
+                    method: op.method.clone(),
+                    response_code: ou.response_code.clone(),
+                    field: pe.key.clone(),
+                    pointer: new_ptr.clone(),
+                    old_pointer: old_ptr.clone(),
+                    subject,
+                    message: "Property '${pe.key}' on $verb ${op.path} ($where_text) changed type from $old_type to $new_type; clients built for the old type will break. Run `bloodoas fix` to restore it.",
+                })
+            }
+        }
+    }
+}
+
+priv fn str_or_empty(v: Value) -> str {
+    match v {
+        .Str { s } => s.clone(),
+        _ => "",
     }
 }
 
@@ -140,7 +301,7 @@ pub struct FixRecord { pub rule: str, pub subject: str, pub action: str }
 pub struct FixResult { pub fixed: Value, pub applied: Vec<FixRecord> }
 
 /// Produce a copy of `new` that no longer trips any rule: removed operations and responses are
-/// restored from `old`.
+/// restored from `old`, added required fields become optional, and schema changes are reverted.
 pub fn fix_specs(old: Value, new: Value) -> FixResult {
     let findings = check_specs(old, new)
     let fixed = new.clone()
@@ -161,6 +322,30 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 rule: f.rule.clone(),
                 subject: f.subject.clone(),
                 action: "restored the response from the base spec",
+            })
+        } else if f.rule == "required-request-field-added" {
+            let next = fix_required_field_added(move fixed, f.pointer, f.field)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "made the request field optional again",
+            })
+        } else if f.rule == "response-property-removed" {
+            let next = fix_response_property_removed(old, move fixed, f.old_pointer, f.pointer, f.field)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the response property from the base spec",
+            })
+        } else if f.rule == "property-type-changed" {
+            let next = fix_property_type_changed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the property type from the base spec",
             })
         }
     }
@@ -205,4 +390,70 @@ priv fn restore_response(old: Value, move cur: Value, path: str, method: str, co
     let cur_item2 = map_set(cur_item, method, cur_op2)
     let cur_paths2 = map_set(cur_paths, path, cur_item2)
     map_set(cur, "paths", cur_paths2)
+}
+
+priv fn fix_required_field_added(move cur: Value, pointer: str, field: str) -> Value {
+    let schema_opt = pointer_get(cur, pointer)
+    if schema_opt is .None { return cur }
+    let schema = schema_opt ?? .Null
+    let req = string_list(map_get(schema, "required") ?? .Null)
+    let kept: Vec<Value> = []
+    for r in req {
+        if r == field { continue }
+        kept.push(.Str { s: r.clone() })
+    }
+    let schema2 = map_set(schema, "required", .Seq { items: kept })
+    pointer_set(cur, pointer, schema2)
+}
+
+priv fn fix_response_property_removed(
+    old: Value,
+    move cur: Value,
+    old_ptr: str,
+    new_ptr: str,
+    field: str,
+) -> Value {
+    let old_schema = pointer_get(old, old_ptr) ?? .Null
+    let old_props = map_get(old_schema, "properties") ?? .Null
+    let old_prop_opt = map_get(old_props, field)
+    if old_prop_opt is .None { return cur }
+    let old_prop = old_prop_opt ?? .Null
+    let new_opt = pointer_get(cur, new_ptr)
+    if new_opt is .None { return cur }
+    let new_schema = new_opt ?? .Null
+    let new_props = map_get(new_schema, "properties") ?? .Map { entries: [] }
+    let new_props2 = map_set(new_props, field, old_prop)
+    let new_schema1 = map_set(new_schema, "properties", new_props2)
+    let old_req = string_list(map_get(old_schema, "required") ?? .Null)
+    let new_schema2 = if string_list_has(old_req, field) {
+        let new_req = string_list(map_get(new_schema1, "required") ?? .Null)
+        if string_list_has(new_req, field) {
+            new_schema1
+        } else {
+            let req_vals: Vec<Value> = []
+            for r in new_req { req_vals.push(.Str { s: r.clone() }) }
+            req_vals.push(.Str { s: field.clone() })
+            map_set(new_schema1, "required", .Seq { items: req_vals })
+        }
+    } else {
+        new_schema1
+    }
+    pointer_set(cur, new_ptr, new_schema2)
+}
+
+priv fn fix_property_type_changed(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
+    let old_node = pointer_get(old, old_ptr) ?? .Null
+    let old_type_opt = map_get(old_node, "type")
+    let old_type = match old_type_opt {
+        .Some(v) => match v {
+            .Str { s } => s.clone(),
+            _ => return cur,
+        },
+        .None => return cur,
+    }
+    let new_node_opt = pointer_get(cur, new_ptr)
+    if new_node_opt is .None { return cur }
+    let new_node = new_node_opt ?? .Null
+    let new_node2 = map_set(new_node, "type", .Str { s: old_type })
+    pointer_set(cur, new_ptr, new_node2)
 }

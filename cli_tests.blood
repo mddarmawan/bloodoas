@@ -83,7 +83,7 @@ test "fix writes a clean revision that re-checks green" {
         assert code == 0
         let out = std.sys.Stdio.Capture.stdout_text()?
         assert out.contains("wrote /fixed.yaml (1 fix(es) applied)")
-        assert out.contains("restored: operation-removed  POST /pets")
+        assert out.contains("fixed: operation-removed  POST /pets")
 
         std.sys.Stdio.Capture.clear_stdout()
         let code2 = run_args(["check", "/base.yaml", "/fixed.yaml"])
@@ -99,7 +99,7 @@ test "fix dry run lists fixes without writing" {
         let code = run_args(["fix", "/base.yaml", "/rev.yaml", "--dry-run"])
         assert code == 0
         let out = std.sys.Stdio.Capture.stdout_text()?
-        assert out.contains("would restore: operation-removed  POST /pets")
+        assert out.contains("would fix: operation-removed  POST /pets")
         assert !(std.sys.Fs.exists("/fixed.yaml") ?? false)
     }
 }

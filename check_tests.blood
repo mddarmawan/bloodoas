@@ -94,10 +94,74 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 2
+    assert all.len() == 5
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
     let op = rule_info("operation-removed") ?? return
     assert op.what.len() > 20 && op.why.len() > 20 && op.fix.len() > 20 && op.example.len() > 20
+}
+
+test "users revision trips the three schema rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/users-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/users-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 6
+        assert findings[0].rule == "required-request-field-added"
+        assert findings[0].field == "nickname"
+        assert findings[0].subject == "POST /users request field 'nickname' is now required"
+        assert findings[1].rule == "required-request-field-added"
+        assert findings[1].field == "team"
+        assert findings[2].rule == "response-property-removed"
+        assert findings[2].field == "age"
+        assert findings[2].response_code == "201"
+        assert findings[2].subject == "POST /users response 201 property 'age' removed"
+        assert findings[3].rule == "response-property-removed"
+        assert findings[3].response_code == "200"
+        assert findings[4].rule == "property-type-changed"
+        assert findings[4].field == "id"
+        assert findings[4].subject == "POST /users response 201 property 'id' type changed (string -> integer)"
+        assert findings[4].pointer == "/components/schemas/User/properties/id"
+        assert findings[5].rule == "property-type-changed"
+        assert findings[5].response_code == "200"
+    }
+}
+
+test "fix repairs schema rules and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/users-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/users-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 6
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+        let new_user = pointer_get(reparsed, "/components/schemas/NewUser") ?? .Null
+        let req = string_list(map_get(new_user, "required") ?? .Null)
+        assert req.len() == 1 && req[0] == "email"
+        let user = pointer_get(reparsed, "/components/schemas/User") ?? .Null
+        let props = map_get(user, "properties") ?? .Null
+        assert map_has(props, "age")
+        let id_schema = map_get(props, "id") ?? .Null
+        assert map_get(id_schema, "type") == .Some(.Str { s: "string" })
+    }
+}
+
+test "schema rules ignore identical specs" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/users-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/users-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "policy can disable schema rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/users-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/users-revision.yaml")?)?
+        let policy = parse_policy("rules:\n  required-request-field-added: off\n  response-property-removed: off\n  property-type-changed: off\n")?
+        assert check_with_policy(old, new, policy).len() == 0
+    }
 }

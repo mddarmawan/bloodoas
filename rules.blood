@@ -51,8 +51,14 @@ pub struct Finding {
     pub severity: Severity,
     pub path: str,
     pub method: str,
-    /// Response status code for `response-removed`; empty for operation-level rules.
+    /// Response status code for response-level rules; empty for request/operation-level rules.
     pub response_code: str,
+    /// Property name for schema-level rules; empty otherwise.
+    pub field: str,
+    /// JSON Pointer to the schema (or operation/response) in the revision.
+    pub pointer: str,
+    /// JSON Pointer to the matching schema in the base spec (schema-level rules).
+    pub old_pointer: str,
     pub subject: str,
     pub message: str,
 }
@@ -70,7 +76,13 @@ pub struct RuleInfo {
 }
 
 pub fn rules() -> Vec<RuleInfo> {
-    [rule_operation_removed(), rule_response_removed()]
+    [
+        rule_operation_removed(),
+        rule_response_removed(),
+        rule_required_request_field_added(),
+        rule_response_property_removed(),
+        rule_property_type_changed(),
+    ]
 }
 
 pub fn rule_info(id: str) -> Option<RuleInfo> {
@@ -124,6 +136,92 @@ priv fn rule_operation_removed() -> RuleInfo {
         why: "Clients built against the base spec still call this endpoint. They now get 404 (path removed), 405 (method removed) or a gateway validation error.",
         fix: "`bloodoas fix` copies the removed operation from the base spec back into the revision, together with path-level parameters. Keep it until clients migrate, mark it deprecated, or release a new API version.",
         example: example_operation_removed(),
+    }
+}
+
+priv fn example_required_request_field_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  requestBody:",
+        "    content:",
+        "      application/json:",
+        "        schema:",
+        "          type: object",
+        "          required: [email]",
+        "          properties:",
+        "            email: { type: string }",
+        "            nickname: { type: string }",
+        "revision:",
+        "  required: [email, nickname]",
+        "",
+        "result: request field 'nickname' is now required (breaking).",
+    ], "\n")
+}
+
+priv fn example_response_property_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  responses:",
+        "    '200':",
+        "      content:",
+        "        application/json:",
+        "          schema:",
+        "            type: object",
+        "            properties:",
+        "              id: { type: string }",
+        "              age: { type: integer }",
+        "revision:",
+        "  properties:",
+        "    id: { type: string }",
+        "",
+        "result: response property 'age' was removed (breaking).",
+    ], "\n")
+}
+
+priv fn example_property_type_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  property id: { type: string }",
+        "revision:",
+        "  property id: { type: integer }",
+        "",
+        "result: property 'id' type changed from string to integer (breaking).",
+    ], "\n")
+}
+
+priv fn rule_required_request_field_added() -> RuleInfo {
+    RuleInfo {
+        id: "required-request-field-added",
+        title: "Required request field added",
+        severity: .Error,
+        what: "A request body schema requires a property in the revision that was optional (or absent) in the base spec.",
+        why: "Existing clients do not send the new required field, so requests that were valid before now fail validation with 400 or 422.",
+        fix: "`bloodoas fix` removes the property from the schema's `required` list in the revision, making it optional again. Add the field to clients first if you truly need it.",
+        example: example_required_request_field_added(),
+    }
+}
+
+priv fn rule_response_property_removed() -> RuleInfo {
+    RuleInfo {
+        id: "response-property-removed",
+        title: "Response property removed",
+        severity: .Error,
+        what: "A property documented on a response body schema in the base spec is missing from the revision.",
+        why: "Clients that read the field, or generated models that decode it, get a missing value, break deserialization, or lose data they display.",
+        fix: "`bloodoas fix` copies the removed property definition back into the response schema, restoring `required` membership when the base schema required it.",
+        example: example_response_property_removed(),
+    }
+}
+
+priv fn rule_property_type_changed() -> RuleInfo {
+    RuleInfo {
+        id: "property-type-changed",
+        title: "Property type changed",
+        severity: .Error,
+        what: "A property present in both specs changed its `type` (for example string to integer) in a request or response body schema.",
+        why: "Clients typed for the old type either send values the server now rejects or fail to decode the new type.",
+        fix: "`bloodoas fix` restores the base spec's `type` on the property schema in the revision.",
+        example: example_property_type_changed(),
     }
 }
 
