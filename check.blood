@@ -1,0 +1,208 @@
+/// Rule checks and the auto-fix engine.
+namespace bloodoas
+
+pub fn is_http_method(m: str) -> bool {
+    m == "get" || m == "put" || m == "post" || m == "delete" || m == "options" || m == "head" ||
+    m == "patch" || m == "trace"
+}
+
+pub fn method_upper(m: str) -> str {
+    if m == "get" { "GET" }
+    else if m == "put" { "PUT" }
+    else if m == "post" { "POST" }
+    else if m == "delete" { "DELETE" }
+    else if m == "options" { "OPTIONS" }
+    else if m == "head" { "HEAD" }
+    else if m == "patch" { "PATCH" }
+    else if m == "trace" { "TRACE" }
+    else { m.clone() }
+}
+
+/// Run every rule against `old` (base) and `new` (revision), with each rule's base severity.
+pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
+    let findings: Vec<Finding> = []
+    check_operation_removed(old, new, mut findings)
+    check_response_removed(old, new, mut findings)
+    findings
+}
+
+/// Run every rule and apply `policy`: rules set to `off` are dropped, overridden levels replace
+/// the base severity.
+pub fn check_with_policy(old: Value, new: Value, policy: Policy) -> Vec<Finding> {
+    let all = check_specs(old, new)
+    let out: Vec<Finding> = []
+    for f in all {
+        let level = policy.level_for(f.rule, f.severity)
+        if level == .Off { continue }
+        let severity: Severity = match level {
+            .Error => Severity.Error,
+            .Warning => Severity.Warning,
+            .Off => Severity.Warning,
+        }
+        if severity == f.severity {
+            out.push(f.clone())
+        } else {
+            out.push(Finding {
+                rule: f.rule.clone(),
+                severity,
+                path: f.path.clone(),
+                method: f.method.clone(),
+                response_code: f.response_code.clone(),
+                subject: f.subject.clone(),
+                message: f.message.clone(),
+            })
+        }
+    }
+    out
+}
+
+priv fn operation_exists(new: Value, path: str, method: str) -> bool {
+    let paths = map_get(new, "paths") ?? .Null
+    let item = map_get(paths, path) ?? .Null
+    let op = map_get(item, method) ?? .Null
+    if op is .Map { .. } { return true }
+    false
+}
+
+priv fn check_operation_removed(old: Value, new: Value, mut findings: Vec<Finding>) {
+    let old_paths = map_get(old, "paths") ?? .Null
+    if old_paths is .Map { entries } {
+        for pe in entries {
+            if !pe.key.starts_with("/") { continue }
+            if pe.value is .Map { entries } {
+                for op in entries {
+                    if !is_http_method(op.key) { continue }
+                    if operation_exists(new, pe.key, op.key) { continue }
+                    let subject = "${method_upper(op.key)} ${pe.key}"
+                    findings.push(Finding {
+                        rule: "operation-removed",
+                        severity: .Error,
+                        path: pe.key.clone(),
+                        method: op.key.clone(),
+                        response_code: "",
+                        subject,
+                        message: "Operation $subject was removed; clients that call it will get 404 or 405. Run `bloodoas fix` to restore it.",
+                    })
+                }
+            }
+        }
+    }
+}
+
+priv fn check_response_removed(old: Value, new: Value, mut findings: Vec<Finding>) {
+    let old_paths = map_get(old, "paths") ?? .Null
+    if old_paths is .Map { entries } {
+        for pe in entries {
+            if !pe.key.starts_with("/") { continue }
+            if pe.value is .Map { entries } {
+                for op in entries {
+                    if !is_http_method(op.key) { continue }
+                    let new_op = op_in(new, pe.key, op.key)
+                    if !(new_op is .Map { .. }) { continue }
+                    let old_responses = map_get(op.value, "responses") ?? .Null
+                    let new_responses = map_get(new_op, "responses") ?? .Null
+                    if old_responses is .Map { entries } {
+                        for r in entries {
+                            if r.key.starts_with("x-") { continue }
+                            if map_has(new_responses, r.key) { continue }
+                            let subject = "${method_upper(op.key)} ${pe.key} response ${r.key}"
+                            findings.push(Finding {
+                                rule: "response-removed",
+                                severity: .Error,
+                                path: pe.key.clone(),
+                                method: op.key.clone(),
+                                response_code: r.key.clone(),
+                                subject,
+                                message: "Response '${r.key}' of ${method_upper(op.key)} ${pe.key} was removed; clients that handle it lose the documented contract. Run `bloodoas fix` to restore it.",
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn op_in(spec: Value, path: str, method: str) -> Value {
+    let paths = map_get(spec, "paths") ?? .Null
+    let item = map_get(paths, path) ?? .Null
+    map_get(item, method) ?? .Null
+}
+
+// ---------------------------------------------------------------------------
+// Auto-fix
+// ---------------------------------------------------------------------------
+
+@derive(Eq, Show)
+pub struct FixRecord { pub rule: str, pub subject: str, pub action: str }
+
+@derive(Eq, Show)
+pub struct FixResult { pub fixed: Value, pub applied: Vec<FixRecord> }
+
+/// Produce a copy of `new` that no longer trips any rule: removed operations and responses are
+/// restored from `old`.
+pub fn fix_specs(old: Value, new: Value) -> FixResult {
+    let findings = check_specs(old, new)
+    let fixed = new.clone()
+    let applied: Vec<FixRecord> = []
+    for f in findings {
+        if f.rule == "operation-removed" {
+            let next = restore_operation(old, move fixed, f.path, f.method)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the operation from the base spec",
+            })
+        } else if f.rule == "response-removed" {
+            let next = restore_response(old, move fixed, f.path, f.method, f.response_code)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the response from the base spec",
+            })
+        }
+    }
+    FixResult { fixed, applied }
+}
+
+priv fn restore_operation(old: Value, move cur: Value, path: str, method: str) -> Value {
+    let old_paths = map_get(old, "paths") ?? .Null
+    let old_item = map_get(old_paths, path) ?? .Null
+    let old_op = map_get(old_item, method) ?? .Null
+    if !(old_op is .Map { .. }) { return cur }
+    let cur_paths = map_get(cur, "paths") ?? .Map { entries: [] }
+    let existing = map_get(cur_paths, path)
+    let new_item = match existing {
+        .Some(item) => restore_into_item(old_item, old_op, item.clone(), method),
+        .None => old_item.clone(),
+    }
+    let cur_paths2 = map_set(cur_paths, path, new_item)
+    map_set(cur, "paths", cur_paths2)
+}
+
+priv fn restore_into_item(old_item: Value, old_op: Value, move item: Value, method: str) -> Value {
+    let item1 = if map_has(item, method) { item } else { map_set(item, method, old_op.clone()) }
+    if !map_has(item1, "parameters") && map_has(old_item, "parameters") {
+        let params = map_get(old_item, "parameters") ?? .Null
+        return map_set(item1, "parameters", params)
+    }
+    item1
+}
+
+priv fn restore_response(old: Value, move cur: Value, path: str, method: str, code: str) -> Value {
+    let old_op = op_in(old, path, method)
+    let old_responses = map_get(old_op, "responses") ?? .Null
+    let old_response = map_get(old_responses, code) ?? .Null
+    if old_response is .Null { return cur }
+    let cur_paths = map_get(cur, "paths") ?? .Map { entries: [] }
+    let cur_item = map_get(cur_paths, path) ?? .Map { entries: [] }
+    let cur_op = map_get(cur_item, method) ?? .Map { entries: [] }
+    let cur_responses = map_get(cur_op, "responses") ?? .Map { entries: [] }
+    let cur_responses2 = map_set(cur_responses, code, old_response)
+    let cur_op2 = map_set(cur_op, "responses", cur_responses2)
+    let cur_item2 = map_set(cur_item, method, cur_op2)
+    let cur_paths2 = map_set(cur_paths, path, cur_item2)
+    map_set(cur, "paths", cur_paths2)
+}

@@ -1,0 +1,103 @@
+namespace bloodoas
+
+priv fn fixture(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(name)?
+}
+
+test "petstore revision breaks three things" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/base.yaml")?)?
+        let new = parse_document(fixture("fixtures/revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 3
+        assert findings[0].rule == "operation-removed"
+        assert findings[0].subject == "POST /pets"
+        assert findings[1].rule == "operation-removed"
+        assert findings[1].subject == "GET /pets/{id}"
+        assert findings[2].rule == "response-removed"
+        assert findings[2].subject == "DELETE /pets/{id} response 404"
+        assert findings[2].response_code == "404"
+    }
+}
+
+test "clean revision has no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/base.yaml")?)?
+        let new = parse_document(fixture("fixtures/clean.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "identical specs have no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/base.yaml")?)?
+        let new = parse_document(fixture("fixtures/base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "fix restores operations, path parameters and responses" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/base.yaml")?)?
+        let new = parse_document(fixture("fixtures/revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 3
+        assert check_specs(old, result.fixed).len() == 0
+        let fixed_text = yaml_emit(result.fixed)
+        let reparsed = parse_document(fixed_text)?
+        assert check_specs(old, reparsed).len() == 0
+        assert fixed_text.contains("summary: Get a pet")
+        assert fixed_text.contains("summary: Create a pet")
+        assert fixed_text.contains("description: Not found")
+        let item = map_get(map_get(reparsed, "paths") ?? .Null, "/pets/{id}") ?? .Null
+        assert map_get(item, "parameters") is .Some(.Seq { .. })
+    }
+}
+
+test "fix is a no-op on a clean revision" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/base.yaml")?)?
+        let new = parse_document(fixture("fixtures/clean.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 0
+        assert result.fixed == new
+    }
+}
+
+test "policy disables rules and overrides severities" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/base.yaml")?)?
+        let new = parse_document(fixture("fixtures/revision.yaml")?)?
+        let policy = parse_policy("fail_on: warn\nrules:\n  operation-removed: off\n")?
+        let findings = check_with_policy(old, new, policy)
+        assert findings.len() == 1
+        assert findings[0].rule == "response-removed"
+
+        let policy2 = parse_policy("rules:\n  response-removed: warning\n")?
+        let findings2 = check_with_policy(old, new, policy2)
+        assert findings2.len() == 3
+        assert findings2[2].severity == .Warning
+        assert reports_breaking(findings2, .Warning)
+        assert reports_breaking(findings2, .Error)
+
+        let policy3 = parse_policy("fail_on: never\n")?
+        assert !reports_breaking(findings2, policy3.fail_on)
+    }
+}
+
+test "invalid policy is rejected" {
+    let outcome = try { parse_policy("fail_on: sometimes\n")? }
+    assert outcome.is_err()
+    let outcome2 = try { parse_policy("rules:\n  operation-removed: loud\n")? }
+    assert outcome2.is_err()
+}
+
+test "rules registry and explain metadata are populated" {
+    let all = rules()
+    assert all.len() == 2
+    let info = rule_info("operation-removed")
+    assert info.is_some()
+    assert rule_info("nope") is .None
+    let op = rule_info("operation-removed") ?? return
+    assert op.what.len() > 20 && op.why.len() > 20 && op.fix.len() > 20 && op.example.len() > 20
+}
