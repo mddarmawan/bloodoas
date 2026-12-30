@@ -1,0 +1,8 @@
+# bloodoas policy. Put this file at the root of the repository you check:
+# `bloodoas check` loads ./bloodoas.yaml automatically, or pass --config FILE.
+fail_on: error        # error | warn | never
+
+# Override individual rules: error | warn | off
+rules:
+  operation-removed: error
+  response-removed: error

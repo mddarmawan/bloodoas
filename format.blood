@@ -1,0 +1,155 @@
+/// Human and machine output for findings, rules and fixes.
+namespace bloodoas
+
+pub fn count_errors(findings: Vec<Finding>) -> u64 {
+    let n: u64 = 0
+    for f in findings {
+        if f.severity == .Error { n += 1 }
+    }
+    n
+}
+
+pub fn render_report_text(findings: Vec<Finding>, fail_on: Level) -> str {
+    let lines: Vec<str> = []
+    if findings.len() == 0 {
+        lines.push("No breaking changes found.")
+    } else {
+        for f in findings {
+            let tag = severity_tag(f.severity)
+            let head = "$tag  ${f.rule}  ${f.subject}"
+            lines.push(head)
+            lines.push("  ${f.message}")
+            lines.push("  details: bloodoas explain ${f.rule}")
+            lines.push("")
+        }
+        let errors = count_errors(findings)
+        let total = findings.len()
+        let warnings = total - errors
+        lines.push("$total finding(s): $errors error(s), $warnings warning(s)")
+        let level = level_label(fail_on)
+        if reports_breaking(findings, fail_on) {
+            lines.push("result: failing (fail_on=$level)")
+        } else {
+            lines.push("result: passing (fail_on=$level)")
+        }
+    }
+    let body = std.text.join(lines, "\n")
+    "$body\n"
+}
+
+pub fn render_rules_text() -> str {
+    let lines: Vec<str> = []
+    for r in rules() {
+        let level = severity_label(r.severity)
+        lines.push("${r.id}  $level  ${r.title}")
+    }
+    lines.push("")
+    lines.push("Run `bloodoas explain <rule-id>` for the full explanation and example.")
+    let body = std.text.join(lines, "\n")
+    "$body\n"
+}
+
+pub fn render_explain(info: RuleInfo) -> str {
+    let lines: Vec<str> = []
+    let level = severity_label(info.severity)
+    lines.push("${info.id} — ${info.title} ($level)")
+    lines.push("")
+    lines.push("What it reports:")
+    for ln in info.what.split("\n") {
+        lines.push("  $ln")
+    }
+    lines.push("")
+    lines.push("Why clients break:")
+    for ln in info.why.split("\n") {
+        lines.push("  $ln")
+    }
+    lines.push("")
+    lines.push("How to fix:")
+    for ln in info.fix.split("\n") {
+        lines.push("  $ln")
+    }
+    lines.push("")
+    lines.push("Example:")
+    for ln in info.example.split("\n") {
+        lines.push("  $ln")
+    }
+    let body = std.text.join(lines, "\n")
+    "$body\n"
+}
+
+pub fn finding_value(f: Finding) -> Value {
+    let entries: Vec<Entry> = []
+    entries.push(Entry { key: "rule", value: .Str { s: f.rule.clone() } })
+    entries.push(Entry { key: "severity", value: .Str { s: severity_label(f.severity) } })
+    entries.push(Entry { key: "path", value: .Str { s: f.path.clone() } })
+    entries.push(Entry { key: "method", value: .Str { s: f.method.clone() } })
+    if !f.response_code.is_empty() {
+        entries.push(Entry { key: "response", value: .Str { s: f.response_code.clone() } })
+    }
+    entries.push(Entry { key: "subject", value: .Str { s: f.subject.clone() } })
+    entries.push(Entry { key: "message", value: .Str { s: f.message.clone() } })
+    .Map { entries }
+}
+
+pub fn report_json(findings: Vec<Finding>, fail_on: Level) -> str {
+    let items: Vec<Value> = []
+    let errors: u64 = 0
+    let warnings: u64 = 0
+    for f in findings {
+        if f.severity == .Error { errors += 1 } else { warnings += 1 }
+        items.push(finding_value(f))
+    }
+    let total = findings.len()
+    let summary_entries: Vec<Entry> = [
+        Entry { key: "total", value: .Int { n: total.to_i64() } },
+        Entry { key: "errors", value: .Int { n: errors.to_i64() } },
+        Entry { key: "warnings", value: .Int { n: warnings.to_i64() } },
+    ]
+    let failing = reports_breaking(findings, fail_on)
+    let root_entries: Vec<Entry> = [
+        Entry { key: "ok", value: .Bool { b: !failing } },
+        Entry { key: "fail_on", value: .Str { s: level_label(fail_on) } },
+        Entry { key: "summary", value: .Map { entries: summary_entries } },
+        Entry { key: "findings", value: .Seq { items } },
+    ]
+    json_emit(.Map { entries: root_entries })
+}
+
+pub fn rules_json() -> str {
+    let items: Vec<Value> = []
+    for r in rules() {
+        let entries: Vec<Entry> = [
+            Entry { key: "id", value: .Str { s: r.id.clone() } },
+            Entry { key: "title", value: .Str { s: r.title.clone() } },
+            Entry { key: "severity", value: .Str { s: severity_label(r.severity) } },
+            Entry { key: "what", value: .Str { s: r.what.clone() } },
+            Entry { key: "why", value: .Str { s: r.why.clone() } },
+            Entry { key: "fix", value: .Str { s: r.fix.clone() } },
+            Entry { key: "example", value: .Str { s: r.example.clone() } },
+        ]
+        items.push(.Map { entries })
+    }
+    json_emit(.Seq { items })
+}
+
+pub fn render_fix_dry_run(result: FixResult) -> str {
+    let lines: Vec<str> = []
+    for a in result.applied {
+        lines.push("would restore: ${a.rule}  ${a.subject} (${a.action})")
+    }
+    let n = result.applied.len()
+    lines.push("$n fix(es) available; run without --dry-run and pass -o OUT to write the fixed spec.")
+    let body = std.text.join(lines, "\n")
+    "$body\n"
+}
+
+pub fn render_fix_applied(result: FixResult, path: str) -> str {
+    let lines: Vec<str> = []
+    let n = result.applied.len()
+    lines.push("wrote $path ($n fix(es) applied)")
+    for a in result.applied {
+        lines.push("  restored: ${a.rule}  ${a.subject}")
+    }
+    let body = std.text.join(lines, "\n")
+    "$body\n"
+}

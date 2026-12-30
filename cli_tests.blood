@@ -1,0 +1,151 @@
+namespace bloodoas
+
+priv fn tiny_base() -> str {
+    std.text.join([
+        "openapi: 3.0.3",
+        "info:",
+        "  title: Tiny",
+        "  version: 1.0.0",
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "    post:",
+        "      responses:",
+        "        '201':",
+        "          description: created",
+    ], "\n")
+}
+
+priv fn tiny_rev() -> str {
+    std.text.join([
+        "openapi: 3.0.3",
+        "info:",
+        "  title: Tiny",
+        "  version: 1.1.0",
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+    ], "\n")
+}
+
+priv fn write_specs() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("/base.yaml", std.bytes.of_str(tiny_base()))?
+    std.sys.Fs.write("/rev.yaml", std.bytes.of_str(tiny_rev()))?
+}
+
+test "check reports a breaking change and exits 1" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_specs()?
+        let code = run_args(["check", "/base.yaml", "/rev.yaml"])
+        assert code == 1
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("BREAKING  operation-removed  POST /pets")
+        assert out.contains("1 finding(s): 1 error(s), 0 warning(s)")
+        assert out.contains("result: failing (fail_on=error)")
+        assert out.contains("bloodoas explain operation-removed")
+    }
+}
+
+test "check json format is machine readable" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_specs()?
+        let code = run_args(["check", "/base.yaml", "/rev.yaml", "--json"])
+        assert code == 1
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        let doc = parse_document(out)?
+        assert map_get(doc, "ok") == .Some(.Bool { b: false })
+        assert map_get(doc, "fail_on") == .Some(.Str { s: "error" })
+        let findings = map_get(doc, "findings") ?? .Null
+        assert seq_count(findings) == 1
+    }
+}
+
+test "check on identical specs exits 0" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_specs()?
+        let code = run_args(["check", "/base.yaml", "/base.yaml"])
+        assert code == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("No breaking changes found.")
+    }
+}
+
+test "fix writes a clean revision that re-checks green" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_specs()?
+        let code = run_args(["fix", "/base.yaml", "/rev.yaml", "-o", "/fixed.yaml"])
+        assert code == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("wrote /fixed.yaml (1 fix(es) applied)")
+        assert out.contains("restored: operation-removed  POST /pets")
+
+        std.sys.Stdio.Capture.clear_stdout()
+        let code2 = run_args(["check", "/base.yaml", "/fixed.yaml"])
+        assert code2 == 0
+        let out2 = std.sys.Stdio.Capture.stdout_text()?
+        assert out2.contains("No breaking changes found.")
+    }
+}
+
+test "fix dry run lists fixes without writing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_specs()?
+        let code = run_args(["fix", "/base.yaml", "/rev.yaml", "--dry-run"])
+        assert code == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("would restore: operation-removed  POST /pets")
+        assert !(std.sys.Fs.exists("/fixed.yaml") ?? false)
+    }
+}
+
+test "config fail_on never makes a breaking change pass" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_specs()?
+        std.sys.Fs.write("/compat.yaml", std.bytes.of_str("fail_on: never\n"))?
+        let code = run_args(["check", "/base.yaml", "/rev.yaml", "--config", "/compat.yaml"])
+        assert code == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("result: passing (fail_on=never)")
+    }
+}
+
+test "explain prints the rule and unknown rules exit 2" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let code = run_args(["explain", "operation-removed"])
+        assert code == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("operation-removed — Operation removed (error)")
+        assert out.contains("Why clients break:")
+        assert out.contains("GET /pets/{id}")
+
+        std.sys.Stdio.Capture.clear_stdout()
+        let code2 = run_args(["rules"])
+        assert code2 == 0
+        let out2 = std.sys.Stdio.Capture.stdout_text()?
+        assert out2.contains("response-removed  error  Response removed")
+
+        let code3 = run_args(["explain", "no-such-rule"])
+        assert code3 == 2
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("unknown rule 'no-such-rule'")
+    }
+}
+
+test "usage errors exit 2" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let code = run_args(["bogus"])
+        assert code == 2
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("unknown command 'bogus'")
+        let code2 = run_args(["check", "/only-one.yaml"])
+        assert code2 == 2
+        let code3 = run_args(["fix", "/base.yaml", "/rev.yaml"])
+        assert code3 == 2
+    }
+}
