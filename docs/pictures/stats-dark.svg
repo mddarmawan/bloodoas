@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="356" viewBox="0 0 1200 356" role="img" aria-label="bloodoas benchmarks: 4.0 ms on the Petstore fixture, 584 ms on the 8.3 MB Stripe spec, 74.9 MB peak memory, 0.56 MB binary.">
+<style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}</style>
+<rect width="1200" height="356" rx="14" fill="#0d1117"/>
+<rect x="0.5" y="0.5" width="1199" height="355" rx="14" fill="none" stroke="#30363d"/>
+<rect x="28.0" y="24" width="274.0" height="162" rx="12" fill="#161b22" stroke="#30363d"/>
+<text x="48.0" y="88" font-size="40" font-weight="700" fill="#3fb950" text-anchor="start">4.0 ms</text>
+<text x="48.0" y="120" font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start">Petstore fixture check</text>
+<text x="48.0" y="148" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">oasdiff 15.8 ms  ·  4.0x faster</text>
+<rect x="318.0" y="24" width="274.0" height="162" rx="12" fill="#161b22" stroke="#30363d"/>
+<text x="338.0" y="88" font-size="40" font-weight="700" fill="#3fb950" text-anchor="start">584 ms</text>
+<text x="338.0" y="120" font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start">Stripe spec (8.3 MB, 431 paths)</text>
+<text x="338.0" y="148" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">oasdiff 1959 ms  ·  3.4x faster</text>
+<rect x="608.0" y="24" width="274.0" height="162" rx="12" fill="#161b22" stroke="#30363d"/>
+<text x="628.0" y="88" font-size="40" font-weight="700" fill="#3fb950" text-anchor="start">74.9 MB</text>
+<text x="628.0" y="120" font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start">peak memory on the Stripe spec</text>
+<text x="628.0" y="148" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">oasdiff 670 MB  ·  9.0x less memory</text>
+<rect x="898.0" y="24" width="274.0" height="162" rx="12" fill="#161b22" stroke="#30363d"/>
+<text x="918.0" y="88" font-size="40" font-weight="700" fill="#3fb950" text-anchor="start">0.56 MB</text>
+<text x="918.0" y="120" font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start">single native binary, no runtime</text>
+<text x="918.0" y="148" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">oasdiff 37.9 MB  ·  68x smaller</text>
+<text x="28" y="214" font-size="13" font-weight="600" fill="#8b949e" text-anchor="start" letter-spacing="0.3">Wall time on the Stripe spec — lower is better  ·  openapi-changes 871 ms, oasdiff 1959 ms</text>
+<rect x="186" y="230" width="720" height="94" rx="6" fill="#21262d" opacity="0.35"/>
+<text x="28" y="245" font-size="14" font-weight="700" fill="#e6edf3" text-anchor="start">bloodoas</text>
+<rect x="186" y="232" width="214.8" height="20" rx="6" fill="#3fb950"/>
+<text x="410.8" y="247" font-size="13" font-weight="700" fill="#e6edf3" text-anchor="start">584 ms</text>
+<text x="28" y="279" font-size="14" font-weight="400" fill="#8b949e" text-anchor="start">openapi-changes</text>
+<rect x="186" y="266" width="320.1" height="20" rx="6" fill="#58a6ff"/>
+<text x="516.1" y="281" font-size="13" font-weight="400" fill="#e6edf3" text-anchor="start">871 ms</text>
+<text x="28" y="313" font-size="14" font-weight="400" fill="#8b949e" text-anchor="start">oasdiff</text>
+<rect x="186" y="300" width="720.0" height="20" rx="6" fill="#8b949e"/>
+<text x="916.0" y="315" font-size="13" font-weight="400" fill="#e6edf3" text-anchor="start">1959 ms</text>
+</svg>
