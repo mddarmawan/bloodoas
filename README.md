@@ -7,6 +7,19 @@ clients, and can write a backward-compatible revision for you. It is a single na
 written in [Blood](https://github.com/anomalyco/blood), reads YAML or JSON, and never uploads
 your specs anywhere.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.0 ms and the 8.3 MB Stripe spec in 584 ms, uses 74.9 MB peak memory and ships as a 0.56 MB binary: 4.0x, 3.4x, 9.0x and 68x better than oasdiff.">
+  </picture>
+</p>
+
+<p align="center">
+  Measured on macOS arm64 against oasdiff 1.46.0 and openapi-changes 0.6.0 &nbsp;·&nbsp;
+  <a href="docs/SPEED.md">How we measured</a> &nbsp;·&nbsp;
+  <code>bench/run.sh</code> reproduces it
+</p>
+
 > **Status: early (0.2.0).** Five rules, `check` / `explain` / `fix` / `rules` commands, a policy
 > file, 32 tests, and a reproducible benchmark against `oasdiff` and `openapi-changes`.
 > See [Roadmap](#roadmap) for what is not here yet.
@@ -23,10 +36,34 @@ Mature tools already report breaking changes (`oasdiff`, `openapi-changes`, `ope
 | **Fix** | `bloodoas fix` rewrites the *revision* so it stays backward-compatible: restores removed operations, path parameters, responses and response properties, makes newly required request fields optional again, and reverts changed property types |
 | **Stay offline** | One static binary, no runtime, no network calls, no telemetry |
 
+## Go on, compare us
+
+Every number below is from [`bench/results.md`](bench/results.md) (macOS arm64) or from each
+project's own docs. [What we ran, and what is different](docs/SPEED.md).
+
+| | **bloodoas** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
+|---|---|---|---|
+| **Written in / runtime** | **Blood · single native binary** | Go · single binary | Go · single binary |
+| **Binary size** | **0.56 MB** | 37.9 MB | 56.3 MB |
+| **Petstore fixture (median)** | **4.0 ms** | 15.8 ms | 34.9 ms |
+| **Stripe spec, 8.3 MB (median)** | **584 ms** | 1959 ms | 871 ms |
+| **Peak memory on Stripe** | **74.9 MB** | 670 MB | 646 MB |
+| **Writes a backward-compatible revision** | **Yes — `bloodoas fix`** | No | No |
+| **Per-rule explanation offline** | **Yes — `bloodoas explain`** | Hosted docs | Docs and rules file |
+| **Policy file in your repo** | **`bloodoas.yaml`** | `.oasdiff.yaml` | `changes-rules.yaml` |
+| **License** | Apache-2.0 | Apache-2.0 | Apache-2.0 |
+
+The rule sets are not identical (5 focused rules here versus a much larger catalogue there); see
+the caveats in [docs/SPEED.md](docs/SPEED.md). The point is that `bloodoas` starts where the
+others stop: it does not only say "this will break", it also explains why and hands you the fixed
+spec.
+
 ## Benchmark
 
 Measured with [`bench/run.sh`](bench/run.sh) on macOS arm64 (Apple Silicon), 15 runs after 3
-warmups; peak RSS from `/usr/bin/time`. Full output: [`bench/results.md`](bench/results.md).
+warmups; peak RSS from `/usr/bin/time`. Raw output: [`bench/results.md`](bench/results.md);
+method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md). The cards at the top are generated
+from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | bloodoas | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
@@ -162,6 +199,7 @@ blood lint           # lint
 blood test           # 32 tests: model round trips, pointers, rules, fixes, CLI on MemFs
 blood build -o bloodoas
 bench/run.sh         # reproducible benchmark (downloads oasdiff/openapi-changes/Stripe spec)
+python3 bench/make_stats.py  # redraw docs/pictures/stats-{light,dark}.svg from bench/results.md
 ```
 
 Project layout:
@@ -178,7 +216,8 @@ Project layout:
 | `cli.blood` | Argument parsing and `main` |
 | `wasm.blood` | String-in/string-out entry for a future WASM/npm build |
 | `fixtures/` | Petstore and Users base/broken/clean specs used by tests and demos |
-| `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `results.md`) |
+| `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`) |
+| `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)) and generated stat graphics (`pictures/`) |
 
 ## Roadmap
 

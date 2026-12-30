@@ -1,0 +1,83 @@
+# How we measured
+
+The numbers in the README and in [`bench/results.md`](../bench/results.md) come from
+`bench/run.sh`. This page lists exactly what was run so you can reproduce or challenge them.
+
+## Environment
+
+- **Date:** 2026-12-30
+- **Machine:** Apple Silicon (macOS arm64, Darwin 27.3.1), 8 cores
+- **Toolchain:** Blood 0.0.28, `blood build -o bench/tools/bloodoas`
+
+## Tools and commands
+
+| Tool | Version | Where it came from | Timed command |
+|---|---|---|---|
+| bloodoas | 0.2.0 | built from this checkout | `bloodoas check base rev` |
+| oasdiff | 1.46.0 | `oasdiff_1.46.0_darwin_all.tar.gz` GitHub release | `oasdiff breaking base rev` |
+| openapi-changes | 0.6.0 | `openapi-changes_0.6.0_darwin_arm64.tar.gz` GitHub release | `openapi-changes report base rev` |
+
+`bench/fetch_tools.sh` downloads the pinned competitor binaries into `bench/tools/`.
+
+## Inputs
+
+| Pair | Files | Size | What changed |
+|---|---|---:|---|
+| Petstore fixture | `fixtures/base.yaml` vs `fixtures/revision.yaml` | 1,038 bytes, 4 operations | Two operations and one response removed (bloodoas reports 3 findings) |
+| Stripe OpenAPI 3 | `stripe/openapi` `openapi/spec3.json` vs a copy with the first `GET` operation removed | 8,317,513 bytes, 431 paths | One operation removed |
+
+The Stripe revision is generated deterministically by `bench/run.sh` from the downloaded
+`stripe-base.json`; neither file is committed to the repository.
+
+## Procedure
+
+1. 3 warmup runs per tool, then 15 timed runs.
+2. Wall time is measured with Python `time.perf_counter()` around `subprocess.run`, with stdout
+   and stderr discarded. We report median, mean and minimum.
+3. Peak RSS is one run wrapped in `/usr/bin/time -l` (macOS; `maximum resident set size` in
+   bytes) or `/usr/bin/time -v` (Linux; kbytes).
+4. Binary size is the size of the executable on disk.
+
+## Caveats
+
+- **Different rule sets.** `bloodoas` implements 5 rules and prints a text or JSON report;
+  `oasdiff breaking` implements a much larger rule catalogue; `openapi-changes report` emits a JSON
+  report from its own engine. The table compares the cost of loading and analyzing the same two
+  documents with each tool's natural command, not identical work.
+- **Exit codes differ by design.** `bloodoas check` exits 1 when breaking changes reach `fail_on`
+  (default `error`). `oasdiff breaking` exits 0 unless `--fail-on` is passed; `openapi-changes
+  report` exits 0. Timings measure analysis, not failure policy.
+- **Warm page cache.** Specs are read from disk on every run; warmups leave them in the OS page
+  cache.
+- **Only three tools.** `openapi-diff` (JVM) and `apibreak` (Node.js) are not included because they
+  require a JVM or Node runtime to be installed. Their install footprint is the main difference;
+  no time claim is made for them here.
+- **One machine, one session.** Numbers will vary with hardware and load. The ratios have been
+  stable across reruns on this machine.
+
+## Reproduce
+
+```sh
+bench/run.sh                 # builds bloodoas, fetches tools, downloads Stripe spec, writes bench/results.md
+python3 bench/make_stats.py  # regenerates docs/pictures/stats-{light,dark}.svg from bench/results.md
+```
+
+Raw output from the run shown in the README:
+
+```text
+### Petstore fixture (1038 bytes, 4 operations)
+
+| Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
+|---|---|---:|---:|---:|---:|---:|---:|
+| bloodoas | bloodoas 0.2.0 | 4.0 | 4.2 | 3.6 | 1.9 | 0.56 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 15.8 | 15.8 | 14.8 | 21.3 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 34.9 | 35.0 | 33.8 | 37.4 | 56.34 | 0 |
+
+### Stripe OpenAPI 3 (8317513 bytes, 431 paths, one operation removed)
+
+| Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
+|---|---|---:|---:|---:|---:|---:|---:|
+| bloodoas | bloodoas 0.2.0 | 584.3 | 610.4 | 568.1 | 74.9 | 0.56 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 1958.7 | 1960.6 | 1870.1 | 670.5 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 870.7 | 908.0 | 838.7 | 645.5 | 56.34 | 0 |
+```
