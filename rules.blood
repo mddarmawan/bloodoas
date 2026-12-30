@@ -1,0 +1,140 @@
+/// Rule metadata, severities, findings and the policy that tunes them.
+namespace bloodoas
+
+@derive(Copy, Eq, Show)
+pub enum Severity { Warning, Error }
+
+pub fn severity_label(s: Severity) -> str {
+    match s {
+        .Warning => "warning",
+        .Error => "error",
+    }
+}
+
+pub fn severity_tag(s: Severity) -> str {
+    match s {
+        .Warning => "WARNING ",
+        .Error => "BREAKING",
+    }
+}
+
+pub fn severity_rank(s: Severity) -> u64 {
+    match s {
+        .Warning => 1,
+        .Error => 2,
+    }
+}
+
+/// Policy level for one rule or for `fail_on`: off, warning or error.
+@derive(Copy, Eq, Show)
+pub enum Level { Off, Warning, Error }
+
+pub fn level_label(l: Level) -> str {
+    match l {
+        .Off => "never",
+        .Warning => "warn",
+        .Error => "error",
+    }
+}
+
+pub fn parse_level(text: str) -> Option<Level> {
+    if text == "off" || text == "never" || text == "none" { return .Some(.Off) }
+    if text == "warn" || text == "warning" { return .Some(.Warning) }
+    if text == "error" || text == "err" { return .Some(.Error) }
+    .None
+}
+
+/// One rule violation found by a check.
+@derive(Eq, Show)
+pub struct Finding {
+    pub rule: str,
+    pub severity: Severity,
+    pub path: str,
+    pub method: str,
+    /// Response status code for `response-removed`; empty for operation-level rules.
+    pub response_code: str,
+    pub subject: str,
+    pub message: str,
+}
+
+/// Everything `bloodoas explain` and `bloodoas rules` show about a rule.
+@derive(Eq, Show)
+pub struct RuleInfo {
+    pub id: str,
+    pub title: str,
+    pub severity: Severity,
+    pub what: str,
+    pub why: str,
+    pub fix: str,
+    pub example: str,
+}
+
+pub fn rules() -> Vec<RuleInfo> {
+    [rule_operation_removed(), rule_response_removed()]
+}
+
+pub fn rule_info(id: str) -> Option<RuleInfo> {
+    for r in rules() {
+        if r.id == id { return .Some(r.clone()) }
+    }
+    .None
+}
+
+priv fn example_operation_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  paths:",
+        "    /pets/{id}:",
+        "      get:",
+        "        responses:",
+        "          '200':",
+        "            description: ok",
+        "revision:",
+        "  paths:",
+        "    /pets/{id}:",
+        "      delete:",
+        "        responses:",
+        "          '204':",
+        "            description: deleted",
+        "",
+        "result: GET /pets/{id} was removed (breaking).",
+    ], "\n")
+}
+
+priv fn example_response_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  responses:",
+        "    '200': { description: ok }",
+        "    '404': { description: not found }",
+        "revision:",
+        "  responses:",
+        "    '200': { description: ok }",
+        "",
+        "result: response 404 of the operation was removed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_operation_removed() -> RuleInfo {
+    RuleInfo {
+        id: "operation-removed",
+        title: "Operation removed",
+        severity: .Error,
+        what: "An operation (an HTTP method on a path) from the base spec is missing in the revision.",
+        why: "Clients built against the base spec still call this endpoint. They now get 404 (path removed), 405 (method removed) or a gateway validation error.",
+        fix: "`bloodoas fix` copies the removed operation from the base spec back into the revision, together with path-level parameters. Keep it until clients migrate, mark it deprecated, or release a new API version.",
+        example: example_operation_removed(),
+    }
+}
+
+priv fn rule_response_removed() -> RuleInfo {
+    RuleInfo {
+        id: "response-removed",
+        title: "Response removed",
+        severity: .Error,
+        what: "A response status code documented on an existing operation is missing in the revision.",
+        why: "Clients branch on status codes and decode their bodies. Dropping a documented response changes the contract: generated clients lose the typed error body and callers stop expecting that outcome.",
+        fix: "`bloodoas fix` copies the removed response from the base spec back into the operation's `responses` map.",
+        example: example_response_removed(),
+    }
+}

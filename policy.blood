@@ -1,0 +1,75 @@
+/// Configuration: `bloodoas.yaml` with `fail_on` and per-rule levels.
+namespace bloodoas
+
+pub struct RuleOverride { pub rule: str, pub level: Level }
+
+pub struct Policy {
+    pub fail_on: Level,
+    pub overrides: Vec<RuleOverride>,
+}
+
+pub fn Policy.default() -> Policy {
+    Policy { fail_on: .Error, overrides: [] }
+}
+
+pub fn Policy.level_for(p: Policy, rule: str, base: Severity) -> Level {
+    for o in p.overrides {
+        if o.rule == rule { return o.level }
+    }
+    match base {
+        .Error => .Error,
+        .Warning => .Warning,
+    }
+}
+
+/// Parse `bloodoas.yaml`:
+///   fail_on: error | warn | never
+///   rules:
+///     operation-removed: error | warn | off
+pub fn parse_policy(text: str) -> Policy fails { ParseError } {
+    let doc = parse_document(text)?
+    let policy = Policy.default()
+    let fail_opt = map_get(doc, "fail_on")
+    if fail_opt is .Some(fv) {
+        let fail_text = match fv {
+            .Str { s } => s.clone(),
+            _ => fail ParseError { message: "fail_on must be error, warn or never" },
+        }
+        let level = parse_level(fail_text) ?? fail ParseError { message: "fail_on must be error, warn or never (got '$fail_text')" }
+        policy.fail_on = level
+    }
+    let rules_opt = map_get(doc, "rules")
+    if rules_opt is .Some(rv) {
+        if rv is .Map { entries } {
+            for e in entries {
+                let level_text = match e.value {
+                    .Str { s } => s.clone(),
+                    _ => fail ParseError { message: "rule '${e.key}' must be error, warn or off" },
+                }
+                let level = parse_level(level_text) ?? fail ParseError { message: "rule '${e.key}' has unknown level '$level_text' (use error, warn or off)" }
+                policy.overrides.push(RuleOverride { rule: e.key.clone(), level })
+            }
+        } else {
+            fail ParseError { message: "rules must be a mapping of rule id to level" }
+        }
+    }
+    policy
+}
+
+/// True when at least one finding reaches `fail_on`.
+pub fn reports_breaking(findings: Vec<Finding>, fail_on: Level) -> bool {
+    if fail_on == .Off { return false }
+    let threshold = level_rank(fail_on)
+    for f in findings {
+        if severity_rank(f.severity) >= threshold { return true }
+    }
+    false
+}
+
+priv fn level_rank(l: Level) -> u64 {
+    match l {
+        .Off => 0,
+        .Warning => 1,
+        .Error => 2,
+    }
+}
