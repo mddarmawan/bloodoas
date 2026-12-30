@@ -1,0 +1,43 @@
+/// WASM/npm entry point: string-in, string-out functions over the same core as the CLI.
+/// Build for the browser once wasm-ld is installed:
+///   blood build bloodoas.check_json -o bloodoas.wasm --target wasm32-unknown
+namespace bloodoas
+
+priv fn error_json(message: str) -> str {
+    let entries: Vec<Entry> = [
+        Entry { key: "ok", value: .Bool { b: false } },
+        Entry { key: "error", value: .Str { s: message.clone() } },
+    ]
+    json_emit(.Map { entries })
+}
+
+/// Report JSON (same shape as `bloodoas check --json`) for two spec texts, or `{"ok":false,"error":...}`.
+pub fn check_json(base_text: str, new_text: str) -> str {
+    let old_result = try { parse_document(base_text)? }
+    let old = match old_result {
+        .Ok(v) => v.clone(),
+        .Err(e) => return error_json("base spec: ${e.message}"),
+    }
+    let new_result = try { parse_document(new_text)? }
+    let new = match new_result {
+        .Ok(v) => v.clone(),
+        .Err(e) => return error_json("revision spec: ${e.message}"),
+    }
+    report_json(check_with_policy(old, new, Policy.default()), .Error)
+}
+
+/// Fixed, backward-compatible revision as YAML text; `""` when either spec cannot be parsed.
+pub fn fix_yaml(base_text: str, new_text: str) -> str {
+    let old_result = try { parse_document(base_text)? }
+    let old = match old_result {
+        .Ok(v) => v.clone(),
+        .Err(_) => return "",
+    }
+    let new_result = try { parse_document(new_text)? }
+    let new = match new_result {
+        .Ok(v) => v.clone(),
+        .Err(_) => return "",
+    }
+    let result = fix_specs(old, new)
+    yaml_emit(result.fixed)
+}

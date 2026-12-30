@@ -1,0 +1,42 @@
+namespace bloodoas
+
+test "wasm entry check_json reports and fix_yaml repairs" {
+    let base = std.text.join([
+        "openapi: 3.0.3",
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "    post:",
+        "      responses:",
+        "        '201':",
+        "          description: created",
+    ], "\n")
+    let rev = std.text.join([
+        "openapi: 3.0.3",
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+    ], "\n")
+    let report = check_json(base, rev)
+    let doc = parse_document(report)?
+    assert map_get(doc, "ok") == .Some(.Bool { b: false })
+    assert seq_count(map_get(doc, "findings") ?? .Null) == 1
+
+    let fixed = fix_yaml(base, rev)
+    assert fixed.len() > 0
+    let report2 = check_json(base, fixed)
+    let doc2 = parse_document(report2)?
+    assert map_get(doc2, "ok") == .Some(.Bool { b: true })
+
+    let bad = check_json("a: [", base)
+    let doc3 = parse_document(bad)?
+    assert map_get(doc3, "ok") == .Some(.Bool { b: false })
+    assert map_get(doc3, "error") is .Some(.Str { .. })
+    assert fix_yaml("a: [", base) == ""
+}
