@@ -1,0 +1,112 @@
+/// JSON Pointer (RFC 6901) helpers and local `$ref` resolution over `Value` documents.
+namespace bloodoas
+
+/// Escape one reference token: `~` becomes `~0`, `/` becomes `~1`.
+pub fn pointer_escape(token: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let bs = std.bytes.of_str(token)
+    for b in bs {
+        if b == '~' {
+            out.push_str("~0")
+        } else if b == '/' {
+            out.push_str("~1")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn pointer_unescape(token: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let bs = std.bytes.of_str(token)
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b == '~' && i + 1 < bs.len() && bs[i + 1] == '1' {
+            out.push_byte('/')
+            i += 2
+        } else if b == '~' && i + 1 < bs.len() && bs[i + 1] == '0' {
+            out.push_byte('~')
+            i += 2
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// Split a JSON Pointer into unescaped reference tokens.
+pub fn pointer_segments(pointer: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if pointer.len() == 0 || pointer == "/" { return out }
+    let rest: str = pointer[1..].clone()
+    for part in rest.split("/") {
+        out.push(pointer_unescape(part))
+    }
+    out
+}
+
+/// Read the value at `pointer` by walking maps; `.None` when a segment is missing.
+/// Clones only the final node, never the intermediates.
+pub fn pointer_get(root: Value, pointer: str) -> Option<Value> {
+    if pointer == "" || pointer == "/" { return .Some(root.clone()) }
+    pointer_get_at(root, pointer_segments(pointer), 0)
+}
+
+priv fn pointer_get_at(v: Value, segs: Vec<str>, i: u64) -> Option<Value> {
+    if i >= segs.len() { return .Some(v.clone()) }
+    if v is .Map { entries } {
+        for e in entries {
+            if e.key == segs[i] {
+                return pointer_get_at(e.value, segs, i + 1)
+            }
+        }
+    }
+    .None
+}
+
+/// Return a copy of `root` with the value at `pointer` replaced by `val`, creating intermediate
+/// maps when needed.
+pub fn pointer_set(root: Value, pointer: str, move val: Value) -> Value {
+    if pointer == "" || pointer == "/" { return val }
+    let segs = pointer_segments(pointer)
+    set_at(root, segs, 0, move val)
+}
+
+priv fn set_at(v: Value, segs: Vec<str>, i: u64, move val: Value) -> Value {
+    if i >= segs.len() { return val }
+    let seg = segs[i].clone()
+    if i + 1 == segs.len() {
+        return map_set(v, seg, move val)
+    }
+    let child = map_get(v, seg) ?? .Map { entries: [] }
+    let updated = set_at(child, segs, i + 1, move val)
+    map_set(v, seg, updated)
+}
+
+/// Follow local `$ref` chains starting at `pointer` and return the concrete node's pointer.
+/// External refs and missing targets stop the walk at the last readable pointer.
+pub fn resolve_pointer(root: Value, pointer: str) -> Option<str> {
+    let cur = pointer.clone()
+    let hops: u64 = 0
+    while hops < 32 {
+        let node_opt = pointer_get(root, cur)
+        if node_opt is .None { return .None }
+        let node = node_opt ?? .Null
+        let ref_opt = map_get(node, "$$ref")
+        let ref_text = match ref_opt {
+            .Some(v) => match v {
+                .Str { s } => s.clone(),
+                _ => "",
+            },
+            .None => "",
+        }
+        if ref_text.len() == 0 { return .Some(cur) }
+        if !ref_text.starts_with("#/") { return .Some(cur) }
+        cur = ref_text[1..].clone()
+        hops += 1
+    }
+    .Some(cur)
+}

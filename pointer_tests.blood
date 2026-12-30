@@ -1,0 +1,79 @@
+namespace bloodoas
+
+test "pointer escape and segments round trip" {
+    assert pointer_escape("/pets/{id}") == "~1pets~1{id}"
+    assert pointer_escape("a~b") == "a~0b"
+    let segs = pointer_segments("/paths/~1pets~1{id}/get")
+    assert segs.len() == 3
+    assert segs[0] == "paths"
+    assert segs[1] == "/pets/{id}"
+    assert segs[2] == "get"
+    assert pointer_segments("").len() == 0
+}
+
+test "pointer get and set nested maps" {
+    let doc = parse_document("paths:\n  /pets:\n    get:\n      summary: old\n")?
+    assert pointer_get(doc, "/paths/~1pets/get/summary") == .Some(.Str { s: "old" })
+    let updated = pointer_set(doc, "/paths/~1pets/get/summary", .Str { s: "new" })
+    assert pointer_get(updated, "/paths/~1pets/get/summary") == .Some(.Str { s: "new" })
+    assert pointer_get(doc, "/paths/~1pets/get/summary") == .Some(.Str { s: "old" })
+    let created = pointer_set(doc, "/components/schemas/Pet/type", .Str { s: "object" })
+    assert pointer_get(created, "/components/schemas/Pet/type") == .Some(.Str { s: "object" })
+    assert pointer_get(doc, "/missing") is .None
+}
+
+test "resolve local ref chains" {
+    let doc = parse_document("a:\n  $$ref: '#/b'\nb:\n  $$ref: '#/c'\nc:\n  type: string\n")?
+    assert resolve_pointer(doc, "/a") == .Some("/c")
+    assert resolve_pointer(doc, "/c") == .Some("/c")
+    assert resolve_pointer(doc, "/nope") is .None
+}
+
+test "collect schemas resolves refs and array items" {
+    let doc = parse_document(std.text.join([
+        "paths:",
+        "  /users:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              $$ref: '#/components/schemas/NewUser'",
+        "      responses:",
+        "        '201':",
+        "          description: Created",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                $$ref: '#/components/schemas/User'",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: Users",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: array",
+        "                items:",
+        "                  $$ref: '#/components/schemas/User'",
+        "components:",
+        "  schemas:",
+        "    NewUser: { type: object }",
+        "    User: { type: object }",
+    ], "\n"))?
+    let post_uses = collect_schemas(doc, "/users", "post")
+    assert post_uses.len() == 2
+    let req = find_use(post_uses, "application/json", "")
+    assert req.is_some()
+    let req_use = req ?? return
+    assert req_use.pointer == "/components/schemas/NewUser"
+    let resp = find_use(collect_schemas(doc, "/users", "post"), "application/json", "201")
+    assert resp.is_some()
+    let resp_use = resp ?? return
+    assert resp_use.pointer == "/components/schemas/User"
+    let list_uses = collect_schemas(doc, "/users", "get")
+    assert list_uses.len() == 1
+    let list_use = find_use(list_uses, "application/json", "200") ?? return
+    assert list_use.pointer == "/components/schemas/User"
+    assert operation_pointer("/pets/{id}", "get") == "/paths/~1pets~1{id}/get"
+}

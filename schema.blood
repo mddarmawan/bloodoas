@@ -1,0 +1,136 @@
+/// Collect the request and response object schemas an operation uses, resolving local `$ref`s.
+namespace bloodoas
+
+@derive(Eq, Show)
+pub struct SchemaUse {
+    pub pointer: str,
+    pub media: str,
+    /// Response status code, or `""` for request bodies.
+    pub response_code: str,
+}
+
+@derive(Eq, Show)
+pub struct OpRef { pub path: str, pub method: str }
+
+/// JSON Pointer to `/paths/<path>/<method>`.
+pub fn operation_pointer(path: str, method: str) -> str {
+    "/paths/${pointer_escape(path)}/${pointer_escape(method)}"
+}
+
+/// Operations present in both specs (exact path and lowercase method).
+pub fn common_operations(old: Value, new: Value) -> Vec<OpRef> {
+    let out: Vec<OpRef> = []
+    match map_lookup(old, "paths") {
+        .Some(old_paths) => {
+            if old_paths is .Map { entries } {
+                for pe in entries {
+                    if !pe.key.starts_with("/") { continue }
+                    if pe.value is .Map { entries } {
+                        for op in entries {
+                            if !is_http_method(op.key) { continue }
+                            if operation_in(new, pe.key, op.key) {
+                                out.push(OpRef { path: pe.key.clone(), method: op.key.clone() })
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn operation_in(spec: Value, path: str, method: str) -> bool {
+    match map_lookup(spec, "paths") {
+        .Some(paths) => match map_lookup(paths, path) {
+            .Some(item) => match map_lookup(item, method) {
+                .Some(op) => op is .Map { .. },
+                .None => false,
+            },
+            .None => false,
+        },
+        .None => false,
+    }
+}
+
+/// Resolved object schemas for an operation's request body and every response media type.
+/// Array schemas are represented by their `items` schema.
+pub fn collect_schemas(spec: Value, path: str, method: str) -> Vec<SchemaUse> {
+    let out: Vec<SchemaUse> = []
+    let op_ptr = operation_pointer(path, method)
+    let op_opt = pointer_get(spec, op_ptr)
+    if op_opt is .None { return out }
+    let op = op_opt ?? .Null
+    if !(op is .Map { .. }) { return out }
+
+    let rb_raw = "$op_ptr/requestBody"
+    let rb_ptr = resolve_pointer(spec, rb_raw) ?? rb_raw.clone()
+    let rb = pointer_get(spec, rb_ptr) ?? .Null
+    if rb is .Map { .. } {
+        collect_content_schemas(spec, rb_ptr, "", mut out)
+    }
+
+    let responses = map_get(op, "responses") ?? .Null
+    if responses is .Map { entries } {
+        for r in entries {
+            if r.key.starts_with("x-") { continue }
+            let resp_raw = "$op_ptr/responses/${pointer_escape(r.key)}"
+            let resp_ptr = resolve_pointer(spec, resp_raw) ?? resp_raw.clone()
+            let resp = pointer_get(spec, resp_ptr) ?? .Null
+            if resp is .Map { .. } {
+                collect_content_schemas(spec, resp_ptr, r.key, mut out)
+            }
+        }
+    }
+    out
+}
+
+/// First schema use matching one media type and response code (`""` = request body).
+pub fn find_use(uses: Vec<SchemaUse>, media: str, code: str) -> Option<SchemaUse> {
+    for u in uses {
+        if u.media == media && u.response_code == code { return .Some(u.clone()) }
+    }
+    .None
+}
+
+priv fn collect_content_schemas(spec: Value, holder_ptr: str, code: str, mut out: Vec<SchemaUse>) {
+    let holder = pointer_get(spec, holder_ptr) ?? .Null
+    let content = map_get(holder, "content") ?? .Null
+    if content is .Map { entries } {
+        for m in entries {
+            if !(m.value is .Map { .. }) { continue }
+            let schema_raw = "${holder_ptr}/content/${pointer_escape(m.key)}/schema"
+            add_schema_use(spec, schema_raw, m.key, code, mut out)
+        }
+    }
+}
+
+priv fn add_schema_use(spec: Value, schema_raw: str, media: str, code: str, mut out: Vec<SchemaUse>) {
+    let ptr0 = resolve_pointer(spec, schema_raw) ?? schema_raw.clone()
+    let node0 = pointer_get(spec, ptr0) ?? .Null
+    if !(node0 is .Map { .. }) { return }
+    if type_is(map_get(node0, "type") ?? .Null, "array") {
+        let items_raw = "$ptr0/items"
+        let items_opt = pointer_get(spec, items_raw)
+        if items_opt is .Some(iv) {
+            let item_node = iv.clone()
+            if item_node is .Map { .. } {
+                let ptr1 = resolve_pointer(spec, items_raw) ?? items_raw.clone()
+                let resolved = pointer_get(spec, ptr1) ?? .Null
+                if resolved is .Map { .. } {
+                    out.push(SchemaUse { pointer: ptr1, media: media.clone(), response_code: code.clone() })
+                }
+            }
+        }
+        return
+    }
+    out.push(SchemaUse { pointer: ptr0, media: media.clone(), response_code: code.clone() })
+}
+
+priv fn type_is(v: Value, want: str) -> bool {
+    match v {
+        .Str { s } => s == want,
+        _ => false,
+    }
+}
