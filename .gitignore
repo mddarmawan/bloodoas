@@ -1,0 +1,10 @@
+.blood/
+/bloodoas
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+.DS_Store

@@ -1,0 +1,63 @@
+namespace bloodoas
+
+test "parses yaml scalars and keeps map order" {
+    let v = parse_document("title: Petstore\ncount: 3\nratio: 1.5\nok: true\nnothing: null\ntag: '200'\n")?
+    assert v is .Map { .. }
+    assert map_get(v, "title") == .Some(.Str { s: "Petstore" })
+    assert map_get(v, "count") == .Some(.Int { n: 3 })
+    assert map_get(v, "ratio") == .Some(.Float { n: 1.5 })
+    assert map_get(v, "ok") == .Some(.Bool { b: true })
+    assert map_get(v, "nothing") == .Some(.Null)
+    assert map_get(v, "tag") == .Some(.Str { s: "200" })
+    assert map_count(v) == 6
+}
+
+test "json is valid yaml input" {
+    let v = parse_document("{\"openapi\": \"3.1.0\", \"paths\": {\"/a\": {}}, \"n\": 1}")?
+    assert map_get(v, "openapi") == .Some(.Str { s: "3.1.0" })
+    assert map_get(v, "n") == .Some(.Int { n: 1 })
+    let paths = map_get(v, "paths") ?? .Null
+    assert map_count(paths) == 1
+}
+
+test "invalid yaml fails cleanly" {
+    let outcome = try { parse_document("a: [1, 2\n")? }
+    assert outcome.is_err()
+}
+
+test "map_set replaces and appends" {
+    let v = parse_document("a: 1\nb: 2\n")?
+    let v2 = map_set(v, "b", .Int { n: 5 })
+    let v3 = map_set(v2, "c", .Str { s: "x" })
+    assert map_get(v3, "a") == .Some(.Int { n: 1 })
+    assert map_get(v3, "b") == .Some(.Int { n: 5 })
+    assert map_get(v3, "c") == .Some(.Str { s: "x" })
+    assert map_count(v3) == 3
+}
+
+test "yaml emit round trips awkward scalars" {
+    let src = "paths:\n  /pets/{id}:\n    get:\n      responses:\n        '200':\n          description: \"true\"\n          note: \"hello: world\"\n          empty: \"\"\n"
+    let v = parse_document(src)?
+    let text = yaml_emit(v)
+    let v2 = parse_document(text)?
+    assert v2 == v
+    assert text.contains("/pets/{id}")
+    assert text.contains("\"200\"")
+    assert text.contains("\"true\"")
+    assert text.contains("\"hello: world\"")
+}
+
+test "yaml emit lists and nested lists" {
+    let v = parse_document("items:\n  - a\n  - b\n  - - c\n    - d\n")?
+    let text = yaml_emit(v)
+    let v2 = parse_document(text)?
+    assert v2 == v
+}
+
+test "json emit is compact and round trips" {
+    let v = parse_document("a: 1\nb: [x, \"y z\"]\nc:\n  nested: true\nd: []\ne: {}\nf: 2.5\n")?
+    let text = json_emit(v)
+    assert text == "{\"a\":1,\"b\":[\"x\",\"y z\"],\"c\":{\"nested\":true},\"d\":[],\"e\":{},\"f\":2.5}"
+    let v2 = parse_document(text)?
+    assert json_emit(v2) == text
+}

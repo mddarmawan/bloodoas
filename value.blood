@@ -1,0 +1,326 @@
+/// Document model shared by the parser, rules and emitters. YAML 1.2 is a superset of JSON, so
+/// one parser (`yaml`) reads both `.yaml` and `.json` OpenAPI documents.
+namespace bloodoas
+
+/// A parsed JSON/YAML document node. Maps keep source order so output is deterministic.
+@derive(Eq, Show)
+pub enum Value {
+    Null,
+    Bool { b: bool },
+    Int { n: i64 },
+    Float { n: f64 },
+    Str { s: str },
+    Seq { items: Vec<Value> },
+    Map { entries: Vec<Entry> },
+}
+
+@derive(Eq, Show)
+pub struct Entry { pub key: str, pub value: Value }
+
+@derive(Eq, Show)
+pub struct ParseError { pub message: str }
+
+/// Parse an OpenAPI document written as YAML or JSON.
+pub fn parse_document(text: str) -> Value fails { ParseError } {
+    let doc = yaml.Doc.parse(text) catch {
+        e => fail ParseError { message: "invalid YAML/JSON: $e" }
+    }
+    let root = doc.root_id() ?? return .Null
+    yaml_to_value(doc, root, 0)
+}
+
+priv fn yaml_to_value(doc: yaml.Doc, id: yaml.NodeId, depth: u64) -> Value {
+    if depth > 256 { return .Null }
+    let kind = doc.kind(id)
+    if kind == .Alias {
+        let resolved = doc.resolve(id) ?? id
+        return yaml_to_value(doc, resolved, depth + 1)
+    }
+    if kind == .Map {
+        let entries: Vec<Entry> = []
+        let n = doc.pair_count(id)
+        for i in 0..n {
+            let key_id = doc.at(id, i * 2) ?? id
+            let val_id = doc.at(id, i * 2 + 1) ?? id
+            let key = doc.as_str(key_id) ?? ""
+            entries.push(Entry { key, value: yaml_to_value(doc, val_id, depth + 1) })
+        }
+        return .Map { entries }
+    }
+    if kind == .Seq {
+        let items: Vec<Value> = []
+        let n = doc.child_count(id)
+        for i in 0..n {
+            let item_id = doc.at(id, i) ?? id
+            items.push(yaml_to_value(doc, item_id, depth + 1))
+        }
+        return .Seq { items }
+    }
+    if doc.is_null(id) { return .Null }
+    if doc.as_bool(id) is .Some(b) { return .Bool { b } }
+    if doc.as_i64(id) is .Some(n) { return .Int { n } }
+    if doc.as_f64(id) is .Some(n) { return .Float { n } }
+    .Str { s: doc.as_str(id) ?? "" }
+}
+
+/// Look up a key in a map value; `.None` for a miss or a non-map.
+pub fn map_get(v: Value, key: str) -> Option<Value> {
+    if v is .Map { entries } {
+        for e in entries {
+            if e.key == key { return .Some(e.value.clone()) }
+        }
+    }
+    .None
+}
+
+pub fn map_has(v: Value, key: str) -> bool {
+    if v is .Map { entries } {
+        for e in entries {
+            if e.key == key { return true }
+        }
+    }
+    false
+}
+
+priv fn map_count(v: Value) -> u64 {
+    if v is .Map { entries } { entries.len() } else { 0 }
+}
+
+priv fn seq_count(v: Value) -> u64 {
+    if v is .Seq { items } { items.len() } else { 0 }
+}
+
+/// Return a copy of `v` (a map) with `key` set to `val`, appending when absent.
+pub fn map_set(v: Value, key: str, move val: Value) -> Value {
+    if v is .Map { entries } {
+        let out: Vec<Entry> = []
+        let found = false
+        for e in entries {
+            if e.key == key {
+                out.push(Entry { key: e.key.clone(), value: val.clone() })
+                found = true
+            } else {
+                out.push(e.clone())
+            }
+        }
+        if !found { out.push(Entry { key: key.clone(), value: val }) }
+        return .Map { entries: out }
+    }
+    .Map { entries: [Entry { key: key.clone(), value: val }] }
+}
+
+// ---------------------------------------------------------------------------
+// Emission
+// ---------------------------------------------------------------------------
+
+/// Emit as block-style YAML. Round-trips through `parse_document`.
+pub fn yaml_emit(v: Value) -> str {
+    let out = std.bytes.Bytes.new()
+    if is_block(v) {
+        emit_yaml_block(v, 0, mut out)
+    } else {
+        emit_scalar(v, mut out)
+        out.push_byte('\n')
+    }
+    out.to_str() ?? ""
+}
+
+priv fn is_block(v: Value) -> bool {
+    if v is .Map { entries } { return entries.len() > 0 }
+    if v is .Seq { items } { return items.len() > 0 }
+    false
+}
+
+priv fn push_spaces(mut out: std.bytes.Bytes, n: u64) {
+    for _ in 0..n { out.push_byte(' ') }
+}
+
+priv fn emit_yaml_block(v: Value, indent: u64, mut out: std.bytes.Bytes) {
+    if v is .Map { entries } {
+        for e in entries {
+            push_spaces(mut out, indent)
+            push_yaml_str(mut out, e.key)
+            if is_block(e.value) {
+                out.push_str(":\n")
+                emit_yaml_block(e.value, indent + 2, mut out)
+            } else {
+                out.push_str(": ")
+                emit_scalar(e.value, mut out)
+                out.push_byte('\n')
+            }
+        }
+    } else if v is .Seq { items } {
+        for item in items {
+            push_spaces(mut out, indent)
+            if is_block(item) {
+                out.push_str("-\n")
+                emit_yaml_block(item, indent + 2, mut out)
+            } else {
+                out.push_str("- ")
+                emit_scalar(item, mut out)
+                out.push_byte('\n')
+            }
+        }
+    }
+}
+
+priv fn emit_scalar(v: Value, mut out: std.bytes.Bytes) {
+    match v {
+        .Null => out.push_str("null"),
+        .Bool { b } => {
+            if b { out.push_str("true") } else { out.push_str("false") }
+        },
+        .Int { n } => out.push_i64(n),
+        .Float { n } => out.push_str(std.text.show(n)),
+        .Str { s } => push_yaml_str(mut out, s),
+        .Seq { .. } => out.push_str("[]"),
+        .Map { .. } => out.push_str("{}"),
+    }
+}
+
+priv fn push_yaml_str(mut out: std.bytes.Bytes, s: str) {
+    if yaml_plain_ok(s) {
+        out.push_str(s)
+    } else {
+        out.push_byte('"')
+        let bs = std.bytes.of_str(s)
+        for b in bs {
+            if b == '\\' {
+                out.push_str("\\\\")
+            } else if b == '"' {
+                out.push_str("\\\"")
+            } else if b == '\n' {
+                out.push_str("\\n")
+            } else if b == '\r' {
+                out.push_str("\\r")
+            } else if b == '\t' {
+                out.push_str("\\t")
+            } else if b < 0x20 {
+                out.push_str("\\x")
+                push_hex_byte(mut out, b)
+            } else {
+                out.push_byte(b)
+            }
+        }
+        out.push_byte('"')
+    }
+}
+
+priv fn push_hex_byte(mut out: std.bytes.Bytes, b: u8) {
+    out.push_byte(hex_digit(b / 16))
+    out.push_byte(hex_digit(b % 16))
+}
+
+priv fn hex_digit(d: u8) -> u8 {
+    if d < 10 { 48 + d } else { 87 + d }
+}
+
+priv fn is_alpha(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+priv fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+priv fn yaml_keyword(s: str) -> bool {
+    std.text.eq_ignore_ascii_case(s, "true") || std.text.eq_ignore_ascii_case(s, "false") ||
+    std.text.eq_ignore_ascii_case(s, "null") || std.text.eq_ignore_ascii_case(s, "yes") ||
+    std.text.eq_ignore_ascii_case(s, "no") || std.text.eq_ignore_ascii_case(s, "on") ||
+    std.text.eq_ignore_ascii_case(s, "off") || s == "~"
+}
+
+/// True when `s` can be written as a YAML plain scalar without changing meaning.
+priv fn yaml_plain_ok(s: str) -> bool {
+    if s.len() == 0 || yaml_keyword(s) { return false }
+    let bs = std.bytes.of_str(s)
+    let first = bs[0]
+    if !(is_alpha(first) || first == '_' || first == '/' || first == '.') { return false }
+    let last = bs[bs.len() - 1]
+    if last == ' ' || last == ':' { return false }
+    for i in 0..bs.len() {
+        let c = bs[i]
+        if is_alpha(c) || is_digit(c) || c >= 0x80 { continue }
+        if c == ' ' || c == '_' || c == '-' || c == '.' || c == ',' || c == '/' || c == '(' ||
+           c == ')' || c == '+' || c == '=' || c == '@' || c == ';' || c == '\'' { continue }
+        if c == ':' {
+            if i + 1 >= bs.len() || bs[i + 1] == ' ' { return false }
+            continue
+        }
+        return false
+    }
+    true
+}
+
+/// Emit as compact JSON.
+pub fn json_emit(v: Value) -> str {
+    let out = std.bytes.Bytes.new()
+    emit_json(v, mut out)
+    out.to_str() ?? ""
+}
+
+priv fn emit_json(v: Value, mut out: std.bytes.Bytes) {
+    if v is .Map { entries } {
+        out.push_byte('{')
+        let first = true
+        for e in entries {
+            if !first { out.push_byte(',') }
+            first = false
+            push_json_str(mut out, e.key)
+            out.push_byte(':')
+            emit_json(e.value, mut out)
+        }
+        out.push_byte('}')
+    } else if v is .Seq { items } {
+        out.push_byte('[')
+        let first = true
+        for item in items {
+            if !first { out.push_byte(',') }
+            first = false
+            emit_json(item, mut out)
+        }
+        out.push_byte(']')
+    } else {
+        match v {
+            .Null => out.push_str("null"),
+            .Bool { b } => {
+                if b { out.push_str("true") } else { out.push_str("false") }
+            },
+            .Int { n } => out.push_i64(n),
+            .Float { n } => {
+                let text = std.text.show(n)
+                out.push_str(text)
+                if !text.contains(".") && !text.contains("e") && !text.contains("E") {
+                    out.push_str(".0")
+                }
+            },
+            .Str { s } => push_json_str(mut out, s),
+            .Seq { .. } => out.push_str("[]"),
+            .Map { .. } => out.push_str("{}"),
+        }
+    }
+}
+
+priv fn push_json_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte('"')
+    let bs = std.bytes.of_str(s)
+    for b in bs {
+        if b == '\\' {
+            out.push_str("\\\\")
+        } else if b == '"' {
+            out.push_str("\\\"")
+        } else if b == '\n' {
+            out.push_str("\\n")
+        } else if b == '\r' {
+            out.push_str("\\r")
+        } else if b == '\t' {
+            out.push_str("\\t")
+        } else if b < 0x20 {
+            out.push_str("\\u00")
+            push_hex_byte(mut out, b)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.push_byte('"')
+}

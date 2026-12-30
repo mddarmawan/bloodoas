@@ -1,0 +1,14 @@
+This is a Blood package (`package.blood` + `.blood` files).
+
+Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
+Run `blood check`, `blood lint` and `blood test` after edits.
+
+Layout:
+- `value.blood` — document model, YAML/JSON parsing (via `yaml`) and emission.
+- `rules.blood` — rule metadata, severities, findings.
+- `policy.blood` — `bloodoas.yaml` parsing.
+- `check.blood` — rule checks and the auto-fix engine.
+- `format.blood` — text and JSON output.
+- `cli.blood` — argument parsing and the `main` entry.
+- `wasm.blood` — string-in/string-out entry for a future WASM/npm build.
+- `fixtures/` — base/revision/clean OpenAPI specs used by tests and demos.
