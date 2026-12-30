@@ -16,7 +16,7 @@ your specs anywhere.
 
 <p align="center">
   Measured on macOS arm64 against oasdiff 1.46.0 and openapi-changes 0.6.0 &nbsp;·&nbsp;
-  <a href="docs/SPEED.md">How we measured</a> &nbsp;·&nbsp;
+  <a href="docs/SPEED.md">Benchmark method</a> &nbsp;·&nbsp;
   <code>bench/run.sh</code> reproduces it
 </p>
 
@@ -36,10 +36,10 @@ Mature tools already report breaking changes (`oasdiff`, `openapi-changes`, `ope
 | **Fix** | `bloodoas fix` rewrites the *revision* so it stays backward-compatible: restores removed operations, path parameters, responses and response properties, makes newly required request fields optional again, and reverts changed property types |
 | **Stay offline** | One static binary, no runtime, no network calls, no telemetry |
 
-## Go on, compare us
+## How it stacks up
 
-Every number below is from [`bench/results.md`](bench/results.md) (macOS arm64) or from each
-project's own docs. [What we ran, and what is different](docs/SPEED.md).
+Numbers below come from [`bench/results.md`](bench/results.md) (macOS arm64) or from each
+project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md).
 
 | | **bloodoas** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
@@ -54,9 +54,9 @@ project's own docs. [What we ran, and what is different](docs/SPEED.md).
 | **License** | Apache-2.0 | Apache-2.0 | Apache-2.0 |
 
 The rule sets are not identical (5 focused rules here versus a much larger catalogue there); see
-the caveats in [docs/SPEED.md](docs/SPEED.md). The point is that `bloodoas` starts where the
-others stop: it does not only say "this will break", it also explains why and hands you the fixed
-spec.
+the caveats in [docs/SPEED.md](docs/SPEED.md). What sets `bloodoas` apart is the second half of
+the job: it does not just flag a break, it explains why clients break and writes the fixed spec
+for you.
 
 ## Benchmark
 

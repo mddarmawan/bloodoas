@@ -1,7 +1,8 @@
-# How we measured
+# Benchmark method
 
-The numbers in the README and in [`bench/results.md`](../bench/results.md) come from
-`bench/run.sh`. This page lists exactly what was run so you can reproduce or challenge them.
+The numbers in the README and in [`bench/results.md`](../bench/results.md) are produced by
+`bench/run.sh`. This page records exactly what was run, so anyone can reproduce or challenge
+them.
 
 ## Environment
 
