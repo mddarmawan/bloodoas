@@ -8,3 +8,5 @@
 *.o
 *.obj
 .DS_Store
+bench/tools/
+bench/corpus/
