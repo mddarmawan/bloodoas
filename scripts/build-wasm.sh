@@ -11,4 +11,5 @@ fi
 
 mkdir -p npm/dist
 blood build --emit cdylib --target wasm32-unknown-unknown -o npm/dist/bloodoas.wasm
-echo "built npm/dist/bloodoas.wasm ($(wc -c < npm/dist/bloodoas.wasm | tr -d ' ') bytes, $(gzip -c npm/dist/bloodoas.wasm | wc -c | tr -d ' ') bytes gzip)"
+cp npm/dist/bloodoas.wasm docs/bloodoas.wasm
+echo "built npm/dist/bloodoas.wasm and docs/bloodoas.wasm ($(wc -c < npm/dist/bloodoas.wasm | tr -d ' ') bytes, $(gzip -c npm/dist/bloodoas.wasm | wc -c | tr -d ' ') bytes gzip)"

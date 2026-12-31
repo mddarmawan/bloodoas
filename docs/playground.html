@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BloodOAS playground</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --panel: #f6f8fa; --border: #d0d7de; --text: #1f2328; --muted: #656d76; --accent: #1a7f37; --danger: #cf222e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e; --accent: #3fb950; --danger: #f85149; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  p.lead { margin: 0 0 20px; color: var(--muted); }
+  a { color: inherit; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 320px; resize: vertical; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0; }
+  button { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
+  button.primary { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .status { color: var(--muted); }
+  #report { margin-top: 8px; }
+  .summary { font-weight: 600; margin-bottom: 10px; }
+  .summary.bad { color: var(--danger); }
+  .summary.good { color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--panel); }
+  .rule { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+  #fixedWrap { margin-top: 20px; display: none; }
+  footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BloodOAS playground</h1>
+  <p class="lead">Compare two OpenAPI specs in your browser. The checker is Blood compiled to WebAssembly and runs entirely on this page; nothing is uploaded. <a href="https://github.com/mddarmawan/bloodoas">Source</a></p>
+
+  <div class="grid">
+    <div>
+      <label for="base">Base spec</label>
+      <textarea id="base" spellcheck="false"></textarea>
+    </div>
+    <div>
+      <label for="revision">Revision spec</label>
+      <textarea id="revision" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <div class="row">
+    <button id="checkBtn" class="primary" disabled>Check compatibility</button>
+    <button id="fixBtn" disabled>Fix revision</button>
+    <span id="status" class="status">Loading WebAssembly...</span>
+  </div>
+
+  <section id="report" aria-live="polite"></section>
+
+  <div id="fixedWrap">
+    <label for="fixed">Backward-compatible revision (YAML)</label>
+    <textarea id="fixed" spellcheck="false" readonly></textarea>
+  </div>
+
+  <footer>
+    Same 13 rules as the CLI. Use <code>npx bloodoas</code> locally or the <a href="https://github.com/mddarmawan/bloodoas">native binary</a> for policy files, git refs, bless files and SARIF output.
+  </footer>
+</main>
+<script type="module">
+const SAMPLE_BASE = `openapi: 3.0.3
+info:
+  title: Demo Pets
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      summary: List pets
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: A list of pets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pet'
+    post:
+      summary: Create a pet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPet'
+      responses:
+        '201':
+          description: Created
+components:
+  schemas:
+    NewPet:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [available, pending, sold]
+    Pet:
+      allOf:
+        - $ref: '#/components/schemas/NewPet'
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+            created_at:
+              type: string
+              nullable: true
+`;
+
+const SAMPLE_REVISION = `openapi: 3.0.3
+info:
+  title: Demo Pets
+  version: 1.1.0
+paths:
+  /pets:
+    get:
+      summary: List pets
+      parameters:
+        - name: limit
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: A list of pets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pet'
+    post:
+      summary: Create a pet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPet'
+      responses:
+        '201':
+          description: Created
+components:
+  schemas:
+    NewPet:
+      type: object
+      required: [name, status]
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [available, pending]
+    Pet:
+      allOf:
+        - $ref: '#/components/schemas/NewPet'
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: integer
+            created_at:
+              type: string
+              nullable: false
+`;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+let wasm = null;
+
+async function loadWasm() {
+  const response = await fetch("./bloodoas.wasm");
+  if (!response.ok) throw new Error(`failed to fetch bloodoas.wasm (${response.status})`);
+  if (WebAssembly.instantiateStreaming) {
+    try {
+      const { instance } = await WebAssembly.instantiateStreaming(response.clone(), {});
+      return instance.exports;
+    } catch {}
+  }
+  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
+  return instance.exports;
+}
+
+function alloc(exports, bytes) {
+  const size = bytes.length || 1;
+  const ptr = exports.blood_alloc(size, 16) >>> 0;
+  if (!ptr) throw new Error("wasm allocation failed");
+  if (bytes.length) new Uint8Array(exports.memory.buffer, ptr, bytes.length).set(bytes);
+  return { ptr, size, len: bytes.length };
+}
+
+function callWithInputs(exports, name, inputs) {
+  if (typeof exports.__wasm_call_ctors === "function") exports.__wasm_call_ctors();
+  const allocs = inputs.map((text) => alloc(exports, encoder.encode(text)));
+  try {
+    let capacity = 65536;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const out = alloc(exports, new Uint8Array(capacity));
+      const args = [];
+      for (const a of allocs) args.push(a.ptr, a.len);
+      args.push(out.ptr, out.size);
+      const written = exports[name](...args);
+      if (written >= 0) {
+        const bytes = new Uint8Array(exports.memory.buffer, out.ptr, written);
+        const text = decoder.decode(bytes);
+        exports.blood_free(out.ptr, out.size);
+        return text;
+      }
+      exports.blood_free(out.ptr, out.size);
+      capacity = -written;
+    }
+    throw new Error("output buffer kept growing");
+  } finally {
+    for (const a of allocs) exports.blood_free(a.ptr, a.size);
+  }
+}
+
+const baseEl = document.getElementById("base");
+const revEl = document.getElementById("revision");
+const fixedEl = document.getElementById("fixed");
+const fixedWrap = document.getElementById("fixedWrap");
+const reportEl = document.getElementById("report");
+const statusEl = document.getElementById("status");
+const checkBtn = document.getElementById("checkBtn");
+const fixBtn = document.getElementById("fixBtn");
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderReport(report) {
+  if (report.error) {
+    reportEl.innerHTML = `<p class="summary bad">${escapeHtml(report.error)}</p>`;
+    return;
+  }
+  const findings = report.findings || [];
+  if (findings.length === 0) {
+    reportEl.innerHTML = `<p class="summary good">No breaking changes found.</p>`;
+    return;
+  }
+  const s = report.summary;
+  let html = `<p class="summary bad">${findings.length} breaking change(s): ${s.errors} error(s), ${s.warnings} warning(s)</p>`;
+  html += "<table><thead><tr><th>Severity</th><th>Rule</th><th>Where</th><th>Details</th></tr></thead><tbody>";
+  for (const f of findings) {
+    html += `<tr><td>${escapeHtml(f.severity)}</td><td class="rule">${escapeHtml(f.rule)}</td><td>${escapeHtml(f.subject)}</td><td>${escapeHtml(f.message)}</td></tr>`;
+  }
+  html += "</tbody></table>";
+  reportEl.innerHTML = html;
+}
+
+function runCheck() {
+  try {
+    const text = callWithInputs(wasm, "bloodoas_check_json", [baseEl.value, revEl.value]);
+    const report = JSON.parse(text);
+    renderReport(report);
+    statusEl.textContent = `Checked locally in WebAssembly. ${wasm ? "" : ""}`;
+  } catch (err) {
+    reportEl.innerHTML = `<p class="summary bad">${escapeHtml(err.message || err)}</p>`;
+  }
+}
+
+function runFix() {
+  try {
+    const fixed = callWithInputs(wasm, "bloodoas_fix_yaml", [baseEl.value, revEl.value]);
+    if (!fixed) {
+      statusEl.textContent = "Could not parse one of the specs.";
+      return;
+    }
+    fixedEl.value = fixed;
+    fixedWrap.style.display = "block";
+    statusEl.textContent = "Wrote a backward-compatible revision below.";
+  } catch (err) {
+    statusEl.textContent = String(err.message || err);
+  }
+}
+
+async function start() {
+  baseEl.value = SAMPLE_BASE;
+  revEl.value = SAMPLE_REVISION;
+  try {
+    wasm = await loadWasm();
+    statusEl.textContent = "Ready. Runs entirely in your browser.";
+    checkBtn.disabled = false;
+    fixBtn.disabled = false;
+    checkBtn.addEventListener("click", runCheck);
+    fixBtn.addEventListener("click", runFix);
+    runCheck();
+  } catch (err) {
+    statusEl.textContent = `Failed to load WebAssembly: ${err.message || err}`;
+  }
+}
+
+start();
+</script>
+</body>
+</html>
