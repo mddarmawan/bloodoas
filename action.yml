@@ -18,10 +18,18 @@ inputs:
     description: Optional path to a bloodoas.yaml policy file
     required: false
     default: ""
+  comment:
+    description: Post the Markdown report as a pull request comment on pull_request events
+    required: false
+    default: "true"
+  github-token:
+    description: Token used for the optional pull request comment (needs pull-requests write)
+    required: false
+    default: ""
   version:
     description: bloodoas release tag to download
     required: false
-    default: v0.7.0
+    default: v0.8.0
 runs:
   using: composite
   steps:
@@ -33,6 +41,9 @@ runs:
         BLOODOAS_FAIL_ON: ${{ inputs.fail-on }}
         BLOODOAS_CONFIG: ${{ inputs.config }}
         BLOODOAS_VERSION: ${{ inputs.version }}
+        BLOODOAS_COMMENT: ${{ inputs.comment }}
+        GH_TOKEN: ${{ inputs.github-token || github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
         set -euo pipefail
         repo="${BLOODOAS_REPO:-mddarmawan/bloodoas}"
@@ -54,8 +65,16 @@ runs:
         "$bin_dir/bloodoas" "${args[@]}"
         status=$?
         set -e
-        # Markdown summary on the Actions run page; specs never leave the runner.
-        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-          "$bin_dir/bloodoas" "${args[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY" || true
+        # Markdown summary on the Actions run page and an optional pull request comment.
+        # Specs never leave the runner.
+        markdown=""
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ] || [ "${BLOODOAS_COMMENT:-false}" = "true" ]; then
+          markdown="$("$bin_dir/bloodoas" "${args[@]}" --format markdown || true)"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -n "$markdown" ]; then
+            printf '%s\n' "$markdown" >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi
+        if [ "${BLOODOAS_COMMENT:-false}" = "true" ] && [ -n "${PR_NUMBER:-}" ] && [ -n "$markdown" ] && command -v gh >/dev/null 2>&1; then
+          printf '%s\n' "$markdown" | gh pr comment "$PR_NUMBER" --body-file - >/dev/null 2>&1 || true
         fi
         exit "$status"
