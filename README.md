@@ -10,7 +10,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 3.9 ms and the 8.3 MB Stripe spec in 539 ms, uses 75.2 MB peak memory and ships as a 0.86 MB binary: 3.3x, 2.8x, 8.1x and 44x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.6 ms and the 8.3 MB Stripe spec in 620 ms, uses 75.2 MB peak memory and ships as a 0.86 MB binary: 3.1x, 2.5x, 8.0x and 44x better than oasdiff.">
   </picture>
 </p>
 
@@ -20,10 +20,11 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.5.0).** Ten rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
-> specs from files or git refs, a policy file, `bloodoas.bless.yaml` for accepted breaks with an
-> expiry, text/JSON/SARIF/GitHub/Markdown output, 50 tests, and a reproducible benchmark against
-> `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what is not here yet.
+> **Status: early (0.6.0).** Ten rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
+> specs from files or git refs, `allOf` schema composition, a policy file, `bloodoas.bless.yaml`
+> for accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown output, 53 tests, and a
+> reproducible benchmark against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what
+> is not here yet.
 
 ## What bloodoas adds
 
@@ -46,9 +47,9 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
 | **Binary size** | **0.86 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **3.9 ms** | 13.0 ms | 29.0 ms |
-| **Stripe spec, 8.3 MB (median)** | **539 ms** | 1510 ms | 694 ms |
-| **Peak memory on Stripe** | **75.2 MB** | 612 MB | 629 MB |
+| **Petstore fixture (median)** | **4.6 ms** | 14.4 ms | 32.4 ms |
+| **Stripe spec, 8.3 MB (median)** | **620 ms** | 1539 ms | 676 ms |
+| **Peak memory on Stripe** | **75.2 MB** | 600 MB | 629 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -68,18 +69,18 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | bloodoas | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **3.9 ms** | 13.0 ms | 29.0 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **539 ms** | 1510 ms | 694 ms |
-| Stripe, peak RSS | **75.2 MB** | 611.7 MB | 629.2 MB |
+| Petstore fixture (1 KB, 4 operations), median | **4.6 ms** | 14.4 ms | 32.4 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **619.7 ms** | 1539.2 ms | 675.5 ms |
+| Stripe, peak RSS | **75.2 MB** | 599.5 MB | 629.0 MB |
 | Binary size | **0.86 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
 analyzing the same two documents on one machine; reproduce it with `bench/run.sh`. Medians move
 between runs: on this machine the Stripe figure has ranged from 539 to 886 ms for bloodoas, 1463
-to 1959 ms for oasdiff and 674 to 878 ms for openapi-changes. Earlier builds with fewer rules
-were slower on the large spec until 0.5.0 moved all schema checks into one traversal; rerun the
-benchmark on your own hardware before trusting a ratio.
+to 1959 ms for oasdiff and 674 to 878 ms for openapi-changes. Builds before 0.5.0 scanned each
+operation's schemas once per rule; 0.5.0 consolidated that into one traversal and 0.6.0 added
+`allOf` merging on top. Rerun the benchmark on your own hardware before trusting a ratio.
 
 ## Try it in 30 seconds
 
@@ -171,11 +172,12 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
 Run `./bloodoas explain <rule-id>` for the full explanation and example.
 
 Schema rules resolve local `$ref` chains and look through array `items` (so `GET /pets` returning
-an array of `Pet` is checked like an object response). Parameter rules merge path-item and
-operation parameters, with the operation parameter winning when both define the same name and
-location. Enum rules compare string, integer and boolean values. Nullability is recognized from
-`nullable: true` (OpenAPI 3.0) and from type lists that include `null` (OpenAPI 3.1). Property
-rules inspect direct `properties` maps only: schemas composed with `allOf`/`oneOf`/`anyOf`,
+an array of `Pet` is checked like an object response). Object schemas built with `allOf` are
+merged, including `$ref` branches and nested `allOf`, so properties and `required` entries from
+every branch are checked together. Parameter rules merge path-item and operation parameters, with
+the operation parameter winning when both define the same name and location. Enum rules compare
+string, integer and boolean values. Nullability is recognized from `nullable: true` (OpenAPI 3.0)
+and from type lists that include `null` (OpenAPI 3.1). Schemas composed with `oneOf`/`anyOf`,
 external refs and nested object properties are not checked yet. Matching is exact on path,
 lowercase method, media type and status code, which keeps false positives low.
 
@@ -230,7 +232,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.5.0
+  - uses: mddarmawan/bloodoas@v0.6.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
@@ -278,7 +280,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 50 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
+blood test           # 53 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
 blood build -o bloodoas
 bench/run.sh         # reproducible benchmark (downloads oasdiff/openapi-changes/Stripe spec)
 python3 bench/make_stats.py  # redraw docs/pictures/stats-{light,dark}.svg from bench/results.md
@@ -298,14 +300,14 @@ Project layout:
 | `format.blood` | Text and JSON output |
 | `cli.blood` | Argument parsing and `main` |
 | `wasm.blood` | String-in/string-out entry for a future WASM/npm build |
-| `fixtures/` | Petstore, Users, Accounts and Billing base/broken/clean specs used by tests and demos |
+| `fixtures/` | Petstore, Users, Accounts, Billing and Composed base/broken/clean specs used by tests and demos |
 | `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`) |
 | `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)) and generated stat graphics (`pictures/`) |
 
 ## Roadmap
 
 - **More rules**: parameter location changed, response code variants, array item properties,
-  `allOf`/`oneOf` schema composition.
+  `oneOf`/`anyOf` schema composition.
 - **Sharper matching**: normalize path templates (`/pets/{id}` vs `/pets/{petId}`), resolve
   external `$ref`, compare bundled and unbundled specs as equal.
 - **Workflow**: PR comment body from the Markdown report, configurable SARIF artifact path, VS
@@ -313,9 +315,10 @@ Project layout:
 - **Distribution**: npm/WASM package and playground, Windows binary.
 
 Known limitations: `fix` emits YAML (valid for JSON inputs too) and does not preserve comments;
-external `$ref`s are left unresolved; enum rules ignore array and object values; path parameters
-are not covered by the parameter rules; SARIF locations are file-level (no line/column yet);
-`bless` matches `rule` + `subject` exactly, so pin the tool version when subjects change format.
+external `$ref`s are left unresolved; `oneOf`/`anyOf` branches are not merged; enum rules ignore
+array and object values; path parameters are not covered by the parameter rules; SARIF locations
+are file-level (no line/column yet); `bless` matches `rule` + `subject` exactly, so pin the tool
+version when subjects change format.
 
 ## License
 
