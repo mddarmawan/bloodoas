@@ -3,7 +3,7 @@
 # it as `bloodoas`. Defaults to $HOME/.local/bin; override with --dir or BLOODOAS_INSTALL_DIR.
 set -eu
 
-VERSION="${BLOODOAS_VERSION:-0.11.0}"
+VERSION="${BLOODOAS_VERSION:-}"
 REPO="${BLOODOAS_REPO:-mddarmawan/bloodoas}"
 DIR="${BLOODOAS_INSTALL_DIR:-$HOME/.local/bin}"
 
@@ -31,6 +31,12 @@ esac
 
 need curl
 need mktemp
+if [ -z "$VERSION" ]; then
+  latest_url=$(curl -q --proto '=https' --tlsv1.2 -fsSLI --max-time 30 -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null) || die "could not resolve the latest release; pass --version X.Y.Z"
+  VERSION="${latest_url##*/}"
+  VERSION="${VERSION#v}"
+  [ -n "$VERSION" ] || die "could not resolve the latest release; pass --version X.Y.Z"
+fi
 base="https://github.com/$REPO/releases/download/v$VERSION"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
