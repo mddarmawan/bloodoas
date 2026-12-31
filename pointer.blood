@@ -63,8 +63,31 @@ priv fn pointer_get_at(v: Value, segs: Vec<str>, i: u64) -> Option<Value> {
                 return pointer_get_at(e.value, segs, i + 1)
             }
         }
+        return .None
+    }
+    if v is .Seq { items } {
+        let idx_opt = parse_index(segs[i])
+        if idx_opt is .Some(idx) {
+            if idx < items.len() {
+                return pointer_get_at(items[idx], segs, i + 1)
+            }
+        }
+        return .None
     }
     .None
+}
+
+priv fn parse_index(seg: str) -> Option<u64> {
+    if seg.len() == 0 { return .None }
+    let bs = std.bytes.of_str(seg)
+    for b in bs {
+        if b < '0' || b > '9' { return .None }
+    }
+    let n: u64 = 0
+    for b in bs {
+        n = n * 10 + (b - 48).to_u64()
+    }
+    .Some(n)
 }
 
 /// Return a copy of `root` with the value at `pointer` replaced by `val`, creating intermediate
@@ -78,12 +101,38 @@ pub fn pointer_set(root: Value, pointer: str, move val: Value) -> Value {
 priv fn set_at(v: Value, segs: Vec<str>, i: u64, move val: Value) -> Value {
     if i >= segs.len() { return val }
     let seg = segs[i].clone()
+    if v is .Seq { items } {
+        let idx_opt = parse_index(seg)
+        if idx_opt is .Some(idx) {
+            if idx < items.len() {
+                if i + 1 == segs.len() {
+                    return seq_set(items, idx, move val)
+                }
+                let child = items[idx].clone()
+                let updated = set_at(child, segs, i + 1, move val)
+                return seq_set(items, idx, updated)
+            }
+        }
+        return v.clone()
+    }
     if i + 1 == segs.len() {
         return map_set(v, seg, move val)
     }
     let child = map_get(v, seg) ?? .Map { entries: [] }
     let updated = set_at(child, segs, i + 1, move val)
     map_set(v, seg, updated)
+}
+
+priv fn seq_set(items: Vec<Value>, idx: u64, move val: Value) -> Value {
+    let out: Vec<Value> = []
+    for i in 0..items.len() {
+        if i == idx {
+            out.push(val.clone())
+        } else {
+            out.push(items[i].clone())
+        }
+    }
+    .Seq { items: out }
 }
 
 /// Follow local `$ref` chains starting at `pointer` and return the concrete node's pointer.

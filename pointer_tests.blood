@@ -77,3 +77,14 @@ test "collect schemas resolves refs and array items" {
     assert list_use.pointer == "/components/schemas/User"
     assert operation_pointer("/pets/{id}", "get") == "/paths/~1pets~1{id}/get"
 }
+
+test "pointer array get and set" {
+    let doc = parse_document("items:\n  - name: a\n    required: true\n  - name: b\n")?
+    assert pointer_get(doc, "/items/1/name") == .Some(.Str { s: "b" })
+    assert pointer_get(doc, "/items/9/name") is .None
+    assert pointer_get(doc, "/items/x/name") is .None
+    let updated = pointer_set(doc, "/items/0/required", .Bool { b: false })
+    assert pointer_get(updated, "/items/0/required") == .Some(.Bool { b: false })
+    assert pointer_get(updated, "/items/1/name") == .Some(.Str { s: "b" })
+    assert pointer_get(doc, "/items/0/required") == .Some(.Bool { b: true })
+}
