@@ -1,0 +1,126 @@
+/// Accepted breaking changes: `bloodoas.bless.yaml` entries with a reason and an expiry date.
+namespace bloodoas
+
+@derive(Eq, Show)
+pub struct BlessEntry {
+    pub rule: str,
+    pub subject: str,
+    pub reason: str,
+    pub until: str,
+}
+
+@derive(Eq, Show)
+pub struct BlessResult {
+    pub active: Vec<Finding>,
+    pub accepted: Vec<Finding>,
+    pub expired: Vec<BlessEntry>,
+}
+
+/// Parse a bless file:
+///   bless:
+///     - rule: operation-removed
+///       subject: POST /pets
+///       reason: clients migrate during Q1
+///       until: '2027-03-31'
+pub fn parse_bless(text: str) -> Vec<BlessEntry> fails { ParseError } {
+    let doc = parse_document(text)?
+    let out: Vec<BlessEntry> = []
+    let list_opt = map_get(doc, "bless")
+    if list_opt is .Some(list) {
+        if list is .Seq { items } {
+            for it in items {
+                let rule = bless_field(it, "rule")?
+                let subject = bless_field(it, "subject")?
+                let reason = bless_field(it, "reason")?
+                let until = bless_field(it, "until")?
+                validate_until(until)?
+                out.push(BlessEntry { rule, subject, reason, until })
+            }
+        } else {
+            fail ParseError { message: "bless must be a list of entries" }
+        }
+    }
+    out
+}
+
+pub fn bless_yaml(entries: Vec<BlessEntry>) -> str {
+    let items: Vec<Value> = []
+    for e in entries {
+        let fields: Vec<Entry> = [
+            Entry { key: "rule", value: .Str { s: e.rule.clone() } },
+            Entry { key: "subject", value: .Str { s: e.subject.clone() } },
+            Entry { key: "reason", value: .Str { s: e.reason.clone() } },
+            Entry { key: "until", value: .Str { s: e.until.clone() } },
+        ]
+        items.push(.Map { entries: fields })
+    }
+    let doc_entries: Vec<Entry> = [Entry { key: "bless", value: .Seq { items } }]
+    let body = yaml_emit(.Map { entries: doc_entries })
+    "# bloodoas.bless.yaml — accepted breaking changes. Remove an entry once clients have migrated.\n$body"
+}
+
+priv fn bless_field(v: Value, key: str) -> str fails { ParseError } {
+    let opt = map_get(v, key)
+    if opt is .Some(fv) {
+        if fv is .Str { s } {
+            return s.clone()
+        }
+    }
+    fail ParseError { message: "each bless entry needs a string '$key'" }
+}
+
+priv fn validate_until(text: str) fails { ParseError } {
+    let parsed = try { std.time.parse_date(text)? }
+    if parsed.is_err() {
+        fail ParseError { message: "until must be an ISO date like 2027-03-31 (got '$text')" }
+    }
+}
+
+/// Today's UTC date from the wired clock.
+pub fn today_utc() -> std.time.Date needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    let dt = std.time.utc(now)
+    dt.date
+}
+
+pub fn find_blessing(entries: Vec<BlessEntry>, f: Finding) -> Option<BlessEntry> {
+    for e in entries {
+        if e.rule == f.rule && e.subject == f.subject { return .Some(e.clone()) }
+    }
+    .None
+}
+
+priv fn entry_until(entry: BlessEntry) -> Option<std.time.Date> {
+    let parsed = try { std.time.parse_date(entry.until)? }
+    match parsed {
+        .Ok(d) => .Some(d),
+        .Err(_) => .None,
+    }
+}
+
+/// Split findings into active (still breaking), accepted (matched by a blessing that has not
+/// expired) and expired blessings that matched an active finding.
+pub fn filter_blessed(findings: Vec<Finding>, entries: Vec<BlessEntry>, today: std.time.Date) -> BlessResult {
+    let active: Vec<Finding> = []
+    let accepted: Vec<Finding> = []
+    let expired: Vec<BlessEntry> = []
+    for f in findings {
+        let found = find_blessing(entries, f)
+        if found is .Some(be) {
+            let until_opt = entry_until(be)
+            if until_opt is .Some(until) {
+                if until >= today {
+                    accepted.push(f.clone())
+                } else {
+                    expired.push(be.clone())
+                    active.push(f.clone())
+                }
+            } else {
+                active.push(f.clone())
+            }
+        } else {
+            active.push(f.clone())
+        }
+    }
+    BlessResult { active, accepted, expired }
+}

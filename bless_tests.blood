@@ -1,0 +1,83 @@
+namespace bloodoas
+
+priv fn sample_finding(rule: str, subject: str) -> Finding {
+    Finding {
+        rule: rule.clone(),
+        severity: .Error,
+        path: "/x",
+        method: "get",
+        response_code: "",
+        field: "",
+        pointer: "",
+        old_pointer: "",
+        subject: subject.clone(),
+        message: "m",
+    }
+}
+
+test "bless yaml round trips" {
+    let entries = parse_bless(std.text.join([
+        "bless:",
+        "  - rule: operation-removed",
+        "    subject: POST /pets",
+        "    reason: clients migrate in Q1",
+        "    until: '2027-03-31'",
+        "  - rule: response-property-removed",
+        "    subject: GET /users response 200 property 'age' removed",
+        "    reason: legacy field",
+        "    until: '2027-01-15'",
+    ], "\n"))?
+    assert entries.len() == 2
+    assert entries[0].rule == "operation-removed"
+    assert entries[0].subject == "POST /pets"
+    assert entries[0].until == "2027-03-31"
+    let text = bless_yaml(entries)
+    let again = parse_bless(text)?
+    assert again == entries
+}
+
+test "bless rejects malformed entries" {
+    let bad1 = try { parse_bless("bless:\n  - rule: x\n    subject: y\n    reason: z\n    until: nope\n")? }
+    assert bad1.is_err()
+    let bad2 = try { parse_bless("bless:\n  - rule: x\n")? }
+    assert bad2.is_err()
+    let bad3 = try { parse_bless("bless: nope\n")? }
+    assert bad3.is_err()
+    let empty = parse_bless("")?
+    assert empty.len() == 0
+}
+
+test "filter_blessed accepts active and keeps expired findings" {
+    let entries = parse_bless(std.text.join([
+        "bless:",
+        "  - rule: a",
+        "    subject: one",
+        "    reason: r",
+        "    until: '2026-12-31'",
+        "  - rule: b",
+        "    subject: two",
+        "    reason: r",
+        "    until: '2026-01-01'",
+    ], "\n"))?
+    let findings: Vec<Finding> = [
+        sample_finding("a", "one"),
+        sample_finding("b", "two"),
+        sample_finding("c", "three"),
+    ]
+    let today = std.time.parse_date("2026-12-30")?
+    let result = filter_blessed(findings, entries, today)
+    assert result.accepted.len() == 1
+    assert result.accepted[0].subject == "one"
+    assert result.active.len() == 2
+    assert result.active[0].subject == "two"
+    assert result.active[1].subject == "three"
+    assert result.expired.len() == 1
+    assert result.expired[0].subject == "two"
+}
+
+test "find_blessing matches rule and subject exactly" {
+    let entries = parse_bless("bless:\n  - rule: a\n    subject: one\n    reason: r\n    until: '2027-01-01'\n")?
+    assert find_blessing(entries, sample_finding("a", "one")).is_some()
+    assert find_blessing(entries, sample_finding("a", "two")).is_none()
+    assert find_blessing(entries, sample_finding("b", "one")).is_none()
+}
