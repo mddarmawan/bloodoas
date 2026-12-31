@@ -5,6 +5,7 @@ priv fn sample_finding(rule: str, subject: str) -> Finding {
         rule: rule.clone(),
         severity: .Error,
         path: "/x",
+        old_path: "/x",
         method: "get",
         response_code: "",
         field: "",

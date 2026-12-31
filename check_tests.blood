@@ -418,3 +418,55 @@ test "identical composed specs produce no findings" {
         assert check_specs(old, new).len() == 0
     }
 }
+
+test "normalize_path collapses template names" {
+    assert normalize_path("/pets/{id}/toys/{toyId}") == "/pets/{}/toys/{}"
+    assert normalize_path("/pets") == "/pets"
+    assert normalize_path("/pets/{id}") == normalize_path("/pets/{petId}")
+}
+
+test "renamed path parameters keep operations paired" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/rename-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/rename-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 3
+
+        assert findings[0].rule == "response-removed"
+        assert findings[0].path == "/pets/{petId}"
+        assert findings[0].old_path == "/pets/{id}"
+        assert findings[0].response_code == "404"
+        assert findings[0].subject == "GET /pets/{petId} response 404"
+
+        assert findings[1].rule == "response-property-removed"
+        assert findings[1].path == "/pets/{petId}"
+        assert findings[1].old_path == "/pets/{id}"
+        assert findings[1].field == "name"
+        assert findings[1].subject == "GET /pets/{petId} response 200 property 'name' removed"
+
+        assert findings[2].rule == "parameter-required-added"
+        assert findings[2].path == "/pets/{petId}"
+        assert findings[2].old_path == "/pets/{id}"
+        assert findings[2].field == "expand"
+        assert findings[2].subject == "GET /pets/{petId} parameter 'expand' (query) is now required"
+    }
+}
+
+test "fix repairs findings across a renamed path parameter" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/rename-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/rename-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 3
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+        let paths = map_get(reparsed, "paths") ?? .Null
+        assert map_has(paths, "/pets/{petId}")
+        assert !map_has(paths, "/pets/{id}")
+        assert pointer_get(reparsed, "/paths/~1pets~1{petId}/get/responses/404") is .Some(.Map { .. })
+        let expand = pointer_get(reparsed, "/paths/~1pets~1{petId}/get/parameters/1/required") ?? .Null
+        assert expand == .Bool { b: false }
+    }
+}

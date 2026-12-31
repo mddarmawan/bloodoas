@@ -49,7 +49,10 @@ pub fn parse_level(text: str) -> Option<Level> {
 pub struct Finding {
     pub rule: str,
     pub severity: Severity,
+    /// Path in the revision.
     pub path: str,
+    /// Matching path in the base spec; differs from `path` when a path parameter was renamed.
+    pub old_path: str,
     pub method: str,
     /// Response status code for response-level rules; empty for request/operation-level rules.
     pub response_code: str,
