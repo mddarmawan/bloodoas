@@ -21,7 +21,7 @@ inputs:
   version:
     description: bloodoas release tag to download
     required: false
-    default: v0.5.0
+    default: v0.6.0
 runs:
   using: composite
   steps:
