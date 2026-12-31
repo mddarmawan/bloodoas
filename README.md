@@ -10,7 +10,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 3.5 ms and the 8.3 MB Stripe spec in 406 ms, uses 67.5 MB peak memory and ships as a 0.88 MB binary: 3.8x, 3.7x, 8.9x and 43x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 3.5 ms and the 8.3 MB Stripe spec in 406 ms, uses 67.7 MB peak memory and ships as a 0.86 MB binary: 3.7x, 3.7x, 9.0x and 44x better than oasdiff.">
   </picture>
 </p>
 
@@ -20,11 +20,30 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.10.0).** Twelve rules, `check` / `explain` / `fix` / `bless` / `rules`
+> **Status: early (0.11.0).** Twelve rules, `check` / `explain` / `fix` / `bless` / `rules`
 > commands, specs from files or git refs, `allOf` schema composition, path template normalization,
 > a policy file, `bloodoas.bless.yaml` for accepted breaks with an expiry, text/JSON/SARIF/GitHub/
-> Markdown output, PR comments from the GitHub Action, 61 tests, and a reproducible benchmark
-> against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what is not here yet.
+> Markdown output, PR comments from the GitHub Action, curl, Homebrew and npm (WASM) installs, 62
+> tests, and a reproducible benchmark against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap)
+> for what is not here yet.
+
+## Install
+
+```sh
+# curl installer: macOS arm64, Linux x64 and arm64
+curl -fsSL https://raw.githubusercontent.com/mddarmawan/bloodoas/main/install.sh | sh
+
+# npm (WASM build for Node.js and browsers: check, fix, explain, rules)
+npx bloodoas check base.yaml openapi.yaml
+
+# Homebrew tap: macOS arm64, Linux x64 and arm64
+brew install mddarmawan/tap/bloodoas
+```
+
+Release binaries and the npm tarball are attached to each [release](https://github.com/mddarmawan/bloodoas/releases/latest).
+Building from source takes one command: `blood build -o bloodoas`. The
+[demo repository](https://github.com/mddarmawan/bloodoas-demo) runs the GitHub Action next to
+`oasdiff` and `openapi-changes` on real pull requests.
 
 ## What BloodOAS adds
 
@@ -46,10 +65,10 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | | **BloodOAS** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
-| **Binary size** | **0.88 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **3.5 ms** | 13.2 ms | 29.8 ms |
-| **Stripe spec, 8.3 MB (median)** | **406 ms** | 1503 ms | 698 ms |
-| **Peak memory on Stripe** | **67.5 MB** | 599 MB | 629 MB |
+| **Binary size** | **0.86 MB** | 37.9 MB | 56.3 MB |
+| **Petstore fixture (median)** | **3.5 ms** | 13.0 ms | 29.5 ms |
+| **Stripe spec, 8.3 MB (median)** | **406 ms** | 1508 ms | 688 ms |
+| **Peak memory on Stripe** | **67.7 MB** | 611 MB | 629 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -69,10 +88,10 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | BloodOAS | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **3.5 ms** | 13.2 ms | 29.8 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **406.4 ms** | 1503.4 ms | 698.1 ms |
-| Stripe, peak RSS | **67.5 MB** | 599.0 MB | 628.8 MB |
-| Binary size | **0.88 MB** | 37.88 MB | 56.34 MB |
+| Petstore fixture (1 KB, 4 operations), median | **3.5 ms** | 13.0 ms | 29.5 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **405.5 ms** | 1507.5 ms | 687.8 ms |
+| Stripe, peak RSS | **67.7 MB** | 611.1 MB | 629.4 MB |
+| Binary size | **0.86 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
@@ -243,7 +262,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.10.0
+  - uses: mddarmawan/bloodoas@v0.11.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
@@ -292,7 +311,9 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 61 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
+blood test           # 62 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs and wasm exports
+scripts/build-wasm.sh # rebuild npm/dist/bloodoas.wasm
+cd npm && npm test   # WASM API and JS CLI smoke tests
 blood build -o bloodoas
 bench/run.sh         # reproducible benchmark (downloads oasdiff/openapi-changes/Stripe spec)
 python3 bench/make_stats.py  # redraw docs/pictures/stats-{light,dark}.svg from bench/results.md
@@ -314,6 +335,9 @@ Project layout:
 | `wasm.blood` | String-in/string-out entry for a future WASM/npm build |
 | `fixtures/` | Petstore, Users, Accounts, Billing, Composed, Rename and Shipping base/broken/clean specs used by tests and demos |
 | `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`) |
+| `npm/` | `bloodoas` npm package: WASM binary, JS API for Node.js and browsers, CLI, smoke tests |
+| `install.sh` | curl installer with SHA-256 verification against the release checksums |
+| `scripts/build-wasm.sh` | Builds `npm/dist/bloodoas.wasm` for the npm package |
 | `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)) and generated stat graphics (`pictures/`) |
 
 ## Roadmap
@@ -323,7 +347,7 @@ Project layout:
 - **Sharper matching**: resolve external `$ref`, compare bundled and unbundled specs as equal,
   handle ambiguous template collisions when several revision paths share one shape.
 - **Workflow**: VS Code and editor diagnostics.
-- **Distribution**: npm/WASM package and playground, Windows binary.
+- **Distribution**: hosted browser playground page, Windows binary.
 
 Known limitations: `fix` emits YAML (valid for JSON inputs too) and does not preserve comments;
 external `$ref`s are left unresolved; `oneOf`/`anyOf` branches are not merged; enum rules ignore

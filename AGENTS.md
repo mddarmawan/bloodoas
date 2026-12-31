@@ -15,3 +15,5 @@ Layout:
 - `wasm.blood`: string-in/string-out entry for a future WASM/npm build.
 - `fixtures/`: Petstore and Users base/broken/clean OpenAPI specs used by tests and demos.
 - `bench/`: benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `results.md`).
+- `npm/`: `bloodoas` npm package (WASM core, JS API, CLI); rebuild with `scripts/build-wasm.sh`.
+- `install.sh`: curl installer with SHA-256 verification.
