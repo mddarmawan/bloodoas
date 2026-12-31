@@ -10,7 +10,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.0 ms and the 8.3 MB Stripe spec in 584 ms, uses 74.9 MB peak memory and ships as a 0.56 MB binary: 4.0x, 3.4x, 9.0x and 68x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.9 ms and the 8.3 MB Stripe spec in 590 ms, uses 75.2 MB peak memory and ships as a 0.59 MB binary: 4.2x, 3.3x, 8.0x and 64x better than oasdiff.">
   </picture>
 </p>
 
@@ -20,8 +20,9 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.2.0).** Five rules, `check` / `explain` / `fix` / `rules` commands, a policy
-> file, 32 tests, and a reproducible benchmark against `oasdiff` and `openapi-changes`.
+> **Status: early (0.3.0).** Five rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
+> a policy file, `bloodoas.bless.yaml` for accepted breaks with an expiry, text/JSON/SARIF/GitHub/
+> Markdown output, 41 tests, and a reproducible benchmark against `oasdiff` and `openapi-changes`.
 > See [Roadmap](#roadmap) for what is not here yet.
 
 ## Why another OpenAPI diff tool?
@@ -44,12 +45,13 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | | **bloodoas** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
 | **Written in / runtime** | **Blood · single native binary** | Go · single binary | Go · single binary |
-| **Binary size** | **0.56 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **4.0 ms** | 15.8 ms | 34.9 ms |
-| **Stripe spec, 8.3 MB (median)** | **584 ms** | 1959 ms | 871 ms |
-| **Peak memory on Stripe** | **74.9 MB** | 670 MB | 646 MB |
+| **Binary size** | **0.59 MB** | 37.9 MB | 56.3 MB |
+| **Petstore fixture (median)** | **4.9 ms** | 20.5 ms | 36.1 ms |
+| **Stripe spec, 8.3 MB (median)** | **590 ms** | 1922 ms | 878 ms |
+| **Peak memory on Stripe** | **75.2 MB** | 599 MB | 626 MB |
 | **Writes a backward-compatible revision** | **Yes — `bloodoas fix`** | No | No |
 | **Per-rule explanation offline** | **Yes — `bloodoas explain`** | Hosted docs | Docs and rules file |
+| **Accept a break with reason + expiry** | **Yes — `bloodoas bless`** | Ignore list | Rules file |
 | **Policy file in your repo** | **`bloodoas.yaml`** | `.oasdiff.yaml` | `changes-rules.yaml` |
 | **License** | Apache-2.0 | Apache-2.0 | Apache-2.0 |
 
@@ -67,10 +69,10 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | bloodoas | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations) — median | **4.0 ms** | 15.8 ms | 34.9 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths) — median | **584 ms** | 1959 ms | 871 ms |
-| Stripe — peak RSS | **74.9 MB** | 670.5 MB | 645.5 MB |
-| Binary size | **0.56 MB** | 37.88 MB | 56.34 MB |
+| Petstore fixture (1 KB, 4 operations) — median | **4.9 ms** | 20.5 ms | 36.1 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths) — median | **590 ms** | 1922 ms | 878 ms |
+| Stripe — peak RSS | **75.2 MB** | 598.6 MB | 625.7 MB |
+| Binary size | **0.59 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
@@ -113,15 +115,25 @@ Schema rules work on `$ref` schemas, inline schemas and array items:
 ## Commands
 
 ```text
-bloodoas check <base> <revision> [--fail-on error|warn|never] [--config FILE] [--format text|json]
+bloodoas check <base> <revision> [--fail-on error|warn|never] [--config FILE] [--bless FILE]
+                                 [--format text|json|sarif|github|markdown]
 bloodoas fix <base> <revision> -o <out>      write a backward-compatible revision
 bloodoas fix <base> <revision> --dry-run     show what would be fixed
 bloodoas explain [<rule-id>]                 explain a rule, or list the rules
 bloodoas rules [--json]                      list rules; JSON with --json
+bloodoas bless <rule> --subject TEXT --reason TEXT --until YYYY-MM-DD [--file FILE]
+bloodoas bless --list [--file FILE]          list accepted breaking changes
 ```
 
 - Specs may be **YAML or JSON** (OpenAPI 3.x).
 - Exit codes: `0` clean / fixed, `1` breaking changes found, `2` usage or parse error.
+- Output formats:
+  - `text` (default) — human report for terminals and CI logs.
+  - `json` — compact report (`ok`, `fail_on`, `summary`, `findings`, `accepted`).
+  - `sarif` — SARIF 2.1.0 for GitHub code scanning; each result carries the revision path as
+    `artifactLocation.uri` plus `path`, `method`, `field` and `pointer` properties.
+  - `github` — workflow commands (`::error file=...,title=<rule>::...`) for inline PR annotations.
+  - `markdown` — summary table for `$GITHUB_STEP_SUMMARY` or PR comments.
 - `check --json` prints one compact JSON document. Schema findings include `field` and a JSON
   `pointer` into the revision:
 
@@ -168,6 +180,35 @@ rules:
   property-type-changed: error
 ```
 
+## Accepted breaking changes (`bless`)
+
+Sometimes a break is intentional. Record it in the repo with a reason and an expiry date, and
+`check` passes while showing it as accepted:
+
+```sh
+bloodoas bless operation-removed \
+  --subject "POST /pets" \
+  --reason "v2 rollout; clients migrate during Q1" \
+  --until 2027-03-31
+```
+
+```yaml
+# bloodoas.bless.yaml
+bless:
+  - rule: operation-removed
+    subject: POST /pets
+    reason: v2 rollout; clients migrate during Q1
+    until: '2027-03-31'
+```
+
+- `check` loads `./bloodoas.bless.yaml` automatically (or `--bless FILE`); matching is exact on
+  `rule` + `subject`, the same strings printed in the report.
+- `until` is inclusive. Once the date passes, the finding is active again and the report adds
+  `expired: N blessing(s) no longer apply; renew or remove them`.
+- `bloodoas bless --list` shows the current entries; blessing the same rule + subject again
+  replaces the old entry. `--json` reports accepted findings in a separate `accepted` array and
+  counts them in `summary.accepted` / `summary.expired_blessings`.
+
 ## Use it in your repository
 
 - **GitHub Action** — see [`action.yml`](action.yml). It downloads the pinned release binary for
@@ -176,11 +217,16 @@ rules:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.2.0
+  - uses: mddarmawan/bloodoas@v0.3.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
   ```
+
+  The action prints the text report, appends a Markdown summary to the run page
+  (`$GITHUB_STEP_SUMMARY`), fails the job on breaking changes, and never uploads specs. For code
+  scanning, write `--format sarif` to a `.sarif` file and upload it with GitHub's
+  `upload-sarif` action; for inline PR annotations run `bloodoas check ... --format github`.
 
 - **Binary** — `blood build -o bloodoas` produces a self-contained executable (about 0.6 MB on
   macOS arm64). Tagging `v*` runs the [release workflow](.github/workflows/release.yml), which
@@ -196,7 +242,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 32 tests: model round trips, pointers, rules, fixes, CLI on MemFs
+blood test           # 41 tests: model round trips, pointers, rules, fixes, bless, formats, CLI on MemFs
 blood build -o bloodoas
 bench/run.sh         # reproducible benchmark (downloads oasdiff/openapi-changes/Stripe spec)
 python3 bench/make_stats.py  # redraw docs/pictures/stats-{light,dark}.svg from bench/results.md
@@ -211,6 +257,7 @@ Project layout:
 | `schema.blood` | Request/response schema discovery for an operation, common-operation matching |
 | `rules.blood` | Rule metadata, severities, findings |
 | `policy.blood` | `bloodoas.yaml` parsing and `fail_on` logic |
+| `bless.blood` | `bloodoas.bless.yaml` parsing, expiry check and finding filtering |
 | `check.blood` | Rule checks and the auto-fix engine |
 | `format.blood` | Text and JSON output |
 | `cli.blood` | Argument parsing and `main` |
@@ -224,13 +271,15 @@ Project layout:
 - **More rules**: parameter required/removed, enum values removed, nullable changed, request
   property removed, response code added variants, `allOf`/`oneOf` schema composition.
 - **Sharper matching**: normalize path templates (`/pets/{id}` vs `/pets/{petId}`), resolve
-  external `$ref`, compare bundled and unbundled specs as equal.
-- **Workflow**: `bless` file for documented, expiring intentional breaks; SARIF output for PR
-  annotations; GitHub inline annotations; PR summary comments.
+  external `$ref`, compare bundled and unbundled specs as equal; read the base spec straight from
+  git (`main:openapi.yaml`).
+- **Workflow**: PR comment body from the Markdown report, configurable SARIF artifact path, VS
+  Code/editor diagnostics.
 - **Distribution**: npm/WASM package and playground, pre-commit hook, Windows binary.
 
 Known limitations: `fix` emits YAML (valid for JSON inputs too) and does not preserve comments;
-external `$ref`s are left unresolved.
+external `$ref`s are left unresolved; SARIF locations are file-level (no line/column yet);
+`bless` matches `rule` + `subject` exactly, so pin the tool version when subjects change format.
 
 ## License
 
