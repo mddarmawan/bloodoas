@@ -10,6 +10,16 @@ pub fn count_errors(findings: Vec<Finding>) -> u64 {
 }
 
 pub fn render_report_text(findings: Vec<Finding>, fail_on: Level) -> str {
+    let accepted: Vec<Finding> = []
+    render_report_text_with_bless(findings, accepted, 0, fail_on)
+}
+
+pub fn render_report_text_with_bless(
+    findings: Vec<Finding>,
+    accepted: Vec<Finding>,
+    expired_count: u64,
+    fail_on: Level,
+) -> str {
     let lines: Vec<str> = []
     if findings.len() == 0 {
         lines.push("No breaking changes found.")
@@ -26,6 +36,14 @@ pub fn render_report_text(findings: Vec<Finding>, fail_on: Level) -> str {
         let total = findings.len()
         let warnings = total - errors
         lines.push("$total finding(s): $errors error(s), $warnings warning(s)")
+    }
+    if accepted.len() > 0 {
+        lines.push("accepted: ${accepted.len()} blessed finding(s) from bloodoas.bless.yaml")
+    }
+    if expired_count > 0 {
+        lines.push("expired: $expired_count blessing(s) no longer apply; renew or remove them")
+    }
+    if findings.len() > 0 || accepted.len() > 0 {
         let level = level_label(fail_on)
         if reports_breaking(findings, fail_on) {
             lines.push("result: failing (fail_on=$level)")
@@ -98,6 +116,16 @@ pub fn finding_value(f: Finding) -> Value {
 }
 
 pub fn report_json(findings: Vec<Finding>, fail_on: Level) -> str {
+    let accepted: Vec<Finding> = []
+    report_json_with_bless(findings, accepted, 0, fail_on)
+}
+
+pub fn report_json_with_bless(
+    findings: Vec<Finding>,
+    accepted: Vec<Finding>,
+    expired_count: u64,
+    fail_on: Level,
+) -> str {
     let items: Vec<Value> = []
     let errors: u64 = 0
     let warnings: u64 = 0
@@ -105,11 +133,17 @@ pub fn report_json(findings: Vec<Finding>, fail_on: Level) -> str {
         if f.severity == .Error { errors += 1 } else { warnings += 1 }
         items.push(finding_value(f))
     }
+    let accepted_items: Vec<Value> = []
+    for f in accepted {
+        accepted_items.push(finding_value(f))
+    }
     let total = findings.len()
     let summary_entries: Vec<Entry> = [
         Entry { key: "total", value: .Int { n: total.to_i64() } },
         Entry { key: "errors", value: .Int { n: errors.to_i64() } },
         Entry { key: "warnings", value: .Int { n: warnings.to_i64() } },
+        Entry { key: "accepted", value: .Int { n: accepted.len().to_i64() } },
+        Entry { key: "expired_blessings", value: .Int { n: expired_count.to_i64() } },
     ]
     let failing = reports_breaking(findings, fail_on)
     let root_entries: Vec<Entry> = [
@@ -117,6 +151,7 @@ pub fn report_json(findings: Vec<Finding>, fail_on: Level) -> str {
         Entry { key: "fail_on", value: .Str { s: level_label(fail_on) } },
         Entry { key: "summary", value: .Map { entries: summary_entries } },
         Entry { key: "findings", value: .Seq { items } },
+        Entry { key: "accepted", value: .Seq { items: accepted_items } },
     ]
     json_emit(.Map { entries: root_entries })
 }
@@ -158,4 +193,158 @@ pub fn render_fix_applied(result: FixResult, path: str) -> str {
     }
     let body = std.text.join(lines, "\n")
     "$body\n"
+}
+
+pub fn render_report_markdown_with_bless(
+    findings: Vec<Finding>,
+    accepted: Vec<Finding>,
+    expired_count: u64,
+    fail_on: Level,
+) -> str {
+    let lines: Vec<str> = []
+    if findings.len() == 0 {
+        lines.push("### bloodoas: no breaking changes")
+        lines.push("")
+    } else {
+        lines.push("### bloodoas: ${findings.len()} breaking change(s)")
+        lines.push("")
+        lines.push("| Severity | Rule | Where | Details |")
+        lines.push("|---|---|---|---|")
+        for f in findings {
+            let level = severity_label(f.severity)
+            lines.push("| $level | `${f.rule}` | ${f.subject} | ${f.message} |")
+        }
+        lines.push("")
+    }
+    if accepted.len() > 0 {
+        lines.push("Accepted via `bloodoas.bless.yaml`: ${accepted.len()} finding(s).")
+    }
+    if expired_count > 0 {
+        lines.push("**Expired blessings:** $expired_count entry no longer applies — renew or remove it.")
+    }
+    if findings.len() > 0 || accepted.len() > 0 {
+        let level = level_label(fail_on)
+        let verdict = if reports_breaking(findings, fail_on) { "failing" } else { "passing" }
+        lines.push("")
+        lines.push("<sub>fail_on=$level · result: $verdict · run `bloodoas explain <rule>` for the full explanation</sub>")
+    }
+    let body = std.text.join(lines, "\n")
+    "$body\n"
+}
+
+/// SARIF 2.1.0 report for GitHub code scanning.
+pub fn report_sarif(findings: Vec<Finding>, fail_on: Level, artifact_uri: str) -> str {
+    let _ = fail_on
+    let rule_values: Vec<Value> = []
+    for r in rules() {
+        let short_desc: Vec<Entry> = [Entry { key: "text", value: .Str { s: r.title.clone() } }]
+        let full_desc: Vec<Entry> = [Entry { key: "text", value: .Str { s: "${r.what} ${r.why}" } }]
+        let help: Vec<Entry> = [Entry { key: "text", value: .Str { s: "${r.fix}\n\n${r.example}" } }]
+        let props: Vec<Entry> = [Entry { key: "severity", value: .Str { s: severity_label(r.severity) } }]
+        let rule_entries: Vec<Entry> = [
+            Entry { key: "id", value: .Str { s: r.id.clone() } },
+            Entry { key: "name", value: .Str { s: r.title.clone() } },
+            Entry { key: "shortDescription", value: .Map { entries: short_desc } },
+            Entry { key: "fullDescription", value: .Map { entries: full_desc } },
+            Entry { key: "help", value: .Map { entries: help } },
+            Entry { key: "properties", value: .Map { entries: props } },
+        ]
+        rule_values.push(.Map { entries: rule_entries })
+    }
+    let results: Vec<Value> = []
+    for f in findings {
+        let level = severity_label(f.severity)
+        let props: Vec<Entry> = []
+        props.push(Entry { key: "path", value: .Str { s: f.path.clone() } })
+        props.push(Entry { key: "method", value: .Str { s: f.method.clone() } })
+        if !f.response_code.is_empty() {
+            props.push(Entry { key: "response", value: .Str { s: f.response_code.clone() } })
+        }
+        if !f.field.is_empty() {
+            props.push(Entry { key: "field", value: .Str { s: f.field.clone() } })
+        }
+        if !f.pointer.is_empty() {
+            props.push(Entry { key: "pointer", value: .Str { s: f.pointer.clone() } })
+        }
+        let artifact: Vec<Entry> = [Entry { key: "uri", value: .Str { s: artifact_uri.clone() } }]
+        let physical: Vec<Entry> = [Entry { key: "artifactLocation", value: .Map { entries: artifact } }]
+        let location: Vec<Entry> = [Entry { key: "physicalLocation", value: .Map { entries: physical } }]
+        let message: Vec<Entry> = [Entry { key: "text", value: .Str { s: "${f.subject}: ${f.message}" } }]
+        let result_entries: Vec<Entry> = [
+            Entry { key: "ruleId", value: .Str { s: f.rule.clone() } },
+            Entry { key: "level", value: .Str { s: level } },
+            Entry { key: "message", value: .Map { entries: message } },
+            Entry { key: "locations", value: .Seq { items: [.Map { entries: location }] } },
+            Entry { key: "properties", value: .Map { entries: props } },
+        ]
+        results.push(.Map { entries: result_entries })
+    }
+    let driver_entries: Vec<Entry> = [
+        Entry { key: "name", value: .Str { s: "bloodoas" } },
+        Entry { key: "version", value: .Str { s: "0.3.0" } },
+        Entry { key: "informationUri", value: .Str { s: "https://github.com/mddarmawan/bloodoas" } },
+        Entry { key: "rules", value: .Seq { items: rule_values } },
+    ]
+    let tool_entries: Vec<Entry> = [Entry { key: "driver", value: .Map { entries: driver_entries } }]
+    let run_entries: Vec<Entry> = [
+        Entry { key: "tool", value: .Map { entries: tool_entries } },
+        Entry { key: "results", value: .Seq { items: results } },
+    ]
+    let root: Vec<Entry> = [
+        Entry { key: "$$schema", value: .Str { s: "https://json.schemastore.org/sarif-2.1.0.json" } },
+        Entry { key: "version", value: .Str { s: "2.1.0" } },
+        Entry { key: "runs", value: .Seq { items: [.Map { entries: run_entries }] } },
+    ]
+    json_emit(.Map { entries: root })
+}
+
+/// GitHub Actions workflow-command annotations (`::error file=...::message`).
+pub fn report_github(findings: Vec<Finding>, artifact_uri: str) -> str {
+    let lines: Vec<str> = []
+    for f in findings {
+        let level = severity_label(f.severity)
+        let file_part = if artifact_uri.is_empty() { "" } else { " file=${escape_property(artifact_uri)}" }
+        let title = escape_property(f.rule)
+        let body = escape_data("${f.subject}: ${f.message}")
+        lines.push("::${level}${file_part},title=${title}::${body}")
+    }
+    if lines.len() == 0 { return "" }
+    let text = std.text.join(lines, "\n")
+    "$text\n"
+}
+
+priv fn escape_data(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(s) {
+        if b == '%' {
+            out.push_str("%25")
+        } else if b == '\n' {
+            out.push_str("%0A")
+        } else if b == '\r' {
+            out.push_str("%0D")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn escape_property(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(s) {
+        if b == '%' {
+            out.push_str("%25")
+        } else if b == '\n' {
+            out.push_str("%0A")
+        } else if b == '\r' {
+            out.push_str("%0D")
+        } else if b == ':' {
+            out.push_str("%3A")
+        } else if b == ',' {
+            out.push_str("%2C")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? ""
 }
