@@ -120,7 +120,7 @@ test "explain prints the rule and unknown rules exit 2" {
         let code = run_args(["explain", "operation-removed"])
         assert code == 0
         let out = std.sys.Stdio.Capture.stdout_text()?
-        assert out.contains("operation-removed — Operation removed (error)")
+        assert out.contains("operation-removed: Operation removed (error)")
         assert out.contains("Why clients break:")
         assert out.contains("GET /pets/{id}")
 
@@ -217,7 +217,7 @@ test "bless suppresses an accepted break and can be listed" {
         let code4 = run_args(["bless", "--list"])
         assert code4 == 0
         let out4 = std.sys.Stdio.Capture.stdout_text()?
-        assert out4.contains("operation-removed  POST /pets  (until 2026-12-31) — clients migrate in Q1")
+        assert out4.contains("operation-removed  POST /pets  (until 2026-12-31): clients migrate in Q1")
     }
 }
 

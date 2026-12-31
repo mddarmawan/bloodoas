@@ -45,7 +45,7 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
 
 priv fn usage_text() -> str {
     std.text.join([
-        "bloodoas 0.3.0 — catch breaking OpenAPI changes before your clients do.",
+        "bloodoas 0.3.0: catch breaking OpenAPI changes before your clients do.",
         "",
         "Usage:",
         "  bloodoas check <base> <revision> [--fail-on error|warn|never] [--config FILE] [--bless FILE]",
@@ -311,7 +311,7 @@ priv fn cmd_bless(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fail
             lines.push("No blessed entries in $path.")
         } else {
             for e in existing {
-                lines.push("${e.rule}  ${e.subject}  (until ${e.until}) — ${e.reason}")
+                lines.push("${e.rule}  ${e.subject}  (until ${e.until}): ${e.reason}")
             }
         }
         let body = std.text.join(lines, "\n")

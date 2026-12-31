@@ -56,7 +56,7 @@ pub fn bless_yaml(entries: Vec<BlessEntry>) -> str {
     }
     let doc_entries: Vec<Entry> = [Entry { key: "bless", value: .Seq { items } }]
     let body = yaml_emit(.Map { entries: doc_entries })
-    "# bloodoas.bless.yaml — accepted breaking changes. Remove an entry once clients have migrated.\n$body"
+    "# bloodoas.bless.yaml: accepted breaking changes. Remove an entry once clients have migrated.\n$body"
 }
 
 priv fn bless_field(v: Value, key: str) -> str fails { ParseError } {

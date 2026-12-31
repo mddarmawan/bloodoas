@@ -70,7 +70,7 @@ pub fn render_rules_text() -> str {
 pub fn render_explain(info: RuleInfo) -> str {
     let lines: Vec<str> = []
     let level = severity_label(info.severity)
-    lines.push("${info.id} — ${info.title} ($level)")
+    lines.push("${info.id}: ${info.title} ($level)")
     lines.push("")
     lines.push("What it reports:")
     for ln in info.what.split("\n") {
@@ -220,7 +220,7 @@ pub fn render_report_markdown_with_bless(
         lines.push("Accepted via `bloodoas.bless.yaml`: ${accepted.len()} finding(s).")
     }
     if expired_count > 0 {
-        lines.push("**Expired blessings:** $expired_count entry no longer applies — renew or remove it.")
+        lines.push("**Expired blessings:** $expired_count entry no longer applies. Renew or remove it.")
     }
     if findings.len() > 0 || accepted.len() > 0 {
         let level = level_label(fail_on)
