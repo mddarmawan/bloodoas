@@ -92,6 +92,7 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_nullable_changed(),
         rule_parameter_location_changed(),
         rule_request_body_required_added(),
+        rule_media_type_removed(),
     ]
 }
 
@@ -434,5 +435,33 @@ priv fn rule_request_body_required_added() -> RuleInfo {
         why: "Clients that used to call the operation without a body now fail validation.",
         fix: "`bloodoas fix` sets `required: false` on the request body in the revision.",
         example: example_request_body_required_added(),
+    }
+}
+
+priv fn example_media_type_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  requestBody:",
+        "    content:",
+        "      application/json: { schema: { type: object } }",
+        "      application/xml: { schema: { type: object } }",
+        "revision:",
+        "  requestBody:",
+        "    content:",
+        "      application/json: { schema: { type: object } }",
+        "",
+        "result: request media type 'application/xml' was removed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_media_type_removed() -> RuleInfo {
+    RuleInfo {
+        id: "media-type-removed",
+        title: "Media type removed",
+        severity: .Error,
+        what: "A request or response content map in the base spec lists a media type, such as application/xml, that is missing from the revision.",
+        why: "Clients that send or request that media type now get an unsupported media type error or a different body format.",
+        fix: "`bloodoas fix` copies the removed media type entry, including its schema, back from the base spec into the revision's content map.",
+        example: example_media_type_removed(),
     }
 }

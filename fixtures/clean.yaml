@@ -9,6 +9,12 @@ paths:
       responses:
         '200':
           description: A list of pets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pet'
     post:
       summary: Create a pet
       responses:

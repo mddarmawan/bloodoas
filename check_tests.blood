@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 12
+    assert all.len() == 13
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -516,6 +516,49 @@ test "identical shipping specs produce no findings" {
     provide { std.sys.Host } {
         let old = parse_document(fixture("fixtures/shipping-base.yaml")?)?
         let new = parse_document(fixture("fixtures/shipping-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "media revision trips media-type-removed" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/media-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/media-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 2
+        assert findings[0].rule == "media-type-removed"
+        assert findings[0].field == "application/xml"
+        assert findings[0].subject == "POST /upload request media type 'application/xml' removed"
+        assert findings[1].rule == "media-type-removed"
+        assert findings[1].field == "text/plain"
+        assert findings[1].response_code == "200"
+        assert findings[1].subject == "POST /upload response 200 media type 'text/plain' removed"
+    }
+}
+
+test "fix restores removed media types and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/media-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/media-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 2
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+        let req_content = pointer_get(reparsed, "/paths/~1upload/post/requestBody/content") ?? .Null
+        assert map_has(req_content, "application/xml")
+        assert map_has(req_content, "application/json")
+        let resp_content = pointer_get(reparsed, "/paths/~1upload/post/responses/200/content") ?? .Null
+        assert map_has(resp_content, "text/plain")
+        assert map_has(resp_content, "application/json")
+    }
+}
+
+test "identical media specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/media-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/media-base.yaml")?)?
         assert check_specs(old, new).len() == 0
     }
 }
