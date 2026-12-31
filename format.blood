@@ -281,7 +281,7 @@ pub fn report_sarif(findings: Vec<Finding>, fail_on: Level, artifact_uri: str) -
     }
     let driver_entries: Vec<Entry> = [
         Entry { key: "name", value: .Str { s: "bloodoas" } },
-        Entry { key: "version", value: .Str { s: "0.5.0" } },
+        Entry { key: "version", value: .Str { s: "0.6.0" } },
         Entry { key: "informationUri", value: .Str { s: "https://github.com/mddarmawan/bloodoas" } },
         Entry { key: "rules", value: .Seq { items: rule_values } },
     ]
