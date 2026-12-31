@@ -149,7 +149,7 @@ def build_svg(theme_name, small, big):
         parts.append(text(round(x + 20, 1), card_y + 124, sub, 12, t["muted"]))
 
     chart_title = (
-        f'Wall time on the Stripe spec — lower is better  ·  '
+        f'Wall time on the Stripe spec (lower is better)  ·  '
         f'openapi-changes {ms(cb["median"])} ms, oasdiff {ms(ob["median"])} ms'
     )
     parts.append(text(margin, 214, chart_title, 13, t["muted"], "600", spacing="0.3"))

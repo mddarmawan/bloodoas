@@ -18,7 +18,7 @@
 <text x="918.0" y="88" font-size="40" font-weight="700" fill="#1a7f37" text-anchor="start">0.59 MB</text>
 <text x="918.0" y="120" font-size="14" font-weight="400" fill="#1f2328" text-anchor="start">single native binary, no runtime</text>
 <text x="918.0" y="148" font-size="12" font-weight="400" fill="#656d76" text-anchor="start">oasdiff 37.9 MB  ·  64x smaller</text>
-<text x="28" y="214" font-size="13" font-weight="600" fill="#656d76" text-anchor="start" letter-spacing="0.3">Wall time on the Stripe spec — lower is better  ·  openapi-changes 878 ms, oasdiff 1922 ms</text>
+<text x="28" y="214" font-size="13" font-weight="600" fill="#656d76" text-anchor="start" letter-spacing="0.3">Wall time on the Stripe spec (lower is better)  ·  openapi-changes 878 ms, oasdiff 1922 ms</text>
 <rect x="186" y="230" width="720" height="94" rx="6" fill="#eaeef2" opacity="0.35"/>
 <text x="28" y="245" font-size="14" font-weight="700" fill="#1f2328" text-anchor="start">bloodoas</text>
 <rect x="186" y="232" width="221.0" height="20" rx="6" fill="#1a7f37"/>

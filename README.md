@@ -1,6 +1,6 @@
 # bloodoas
 
-**Catch breaking OpenAPI changes before your clients do — explain them, and fix them.**
+**Find breaking OpenAPI changes, see why they break clients, and get a fixed spec.**
 
 `bloodoas` compares a base OpenAPI spec with a revision, reports changes that break existing
 clients, and can write a backward-compatible revision for you. It is a single native binary
@@ -25,10 +25,10 @@ your specs anywhere.
 > Markdown output, 41 tests, and a reproducible benchmark against `oasdiff` and `openapi-changes`.
 > See [Roadmap](#roadmap) for what is not here yet.
 
-## Why another OpenAPI diff tool?
+## What bloodoas adds
 
 Mature tools already report breaking changes (`oasdiff`, `openapi-changes`, `openapi-diff`,
-`apibreak`). `bloodoas` starts from the step after detection, and it is fast and tiny:
+`apibreak`). `bloodoas` covers the step after detection, and it is fast and tiny:
 
 | Step | What `bloodoas` does |
 |---|---|
@@ -44,21 +44,20 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 
 | | **bloodoas** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
-| **Written in / runtime** | **Blood · single native binary** | Go · single binary | Go · single binary |
+| **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
 | **Binary size** | **0.59 MB** | 37.9 MB | 56.3 MB |
 | **Petstore fixture (median)** | **4.9 ms** | 20.5 ms | 36.1 ms |
 | **Stripe spec, 8.3 MB (median)** | **590 ms** | 1922 ms | 878 ms |
 | **Peak memory on Stripe** | **75.2 MB** | 599 MB | 626 MB |
-| **Writes a backward-compatible revision** | **Yes — `bloodoas fix`** | No | No |
-| **Per-rule explanation offline** | **Yes — `bloodoas explain`** | Hosted docs | Docs and rules file |
-| **Accept a break with reason + expiry** | **Yes — `bloodoas bless`** | Ignore list | Rules file |
+| **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
+| **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
+| **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
 | **Policy file in your repo** | **`bloodoas.yaml`** | `.oasdiff.yaml` | `changes-rules.yaml` |
 | **License** | Apache-2.0 | Apache-2.0 | Apache-2.0 |
 
 The rule sets are not identical (5 focused rules here versus a much larger catalogue there); see
-the caveats in [docs/SPEED.md](docs/SPEED.md). What sets `bloodoas` apart is the second half of
-the job: it does not just flag a break, it explains why clients break and writes the fixed spec
-for you.
+the caveats in [docs/SPEED.md](docs/SPEED.md). After flagging a break, `bloodoas` explains why
+clients break and writes the fixed spec for you.
 
 ## Benchmark
 
@@ -69,9 +68,9 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | bloodoas | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations) — median | **4.9 ms** | 20.5 ms | 36.1 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths) — median | **590 ms** | 1922 ms | 878 ms |
-| Stripe — peak RSS | **75.2 MB** | 598.6 MB | 625.7 MB |
+| Petstore fixture (1 KB, 4 operations), median | **4.9 ms** | 20.5 ms | 36.1 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **590 ms** | 1922 ms | 878 ms |
+| Stripe, peak RSS | **75.2 MB** | 598.6 MB | 625.7 MB |
 | Binary size | **0.59 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
@@ -128,12 +127,12 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
 - Specs may be **YAML or JSON** (OpenAPI 3.x).
 - Exit codes: `0` clean / fixed, `1` breaking changes found, `2` usage or parse error.
 - Output formats:
-  - `text` (default) — human report for terminals and CI logs.
-  - `json` — compact report (`ok`, `fail_on`, `summary`, `findings`, `accepted`).
-  - `sarif` — SARIF 2.1.0 for GitHub code scanning; each result carries the revision path as
+  - `text` (default): human report for terminals and CI logs.
+  - `json`: compact report (`ok`, `fail_on`, `summary`, `findings`, `accepted`).
+  - `sarif`: SARIF 2.1.0 for GitHub code scanning; each result carries the revision path as
     `artifactLocation.uri` plus `path`, `method`, `field` and `pointer` properties.
-  - `github` — workflow commands (`::error file=...,title=<rule>::...`) for inline PR annotations.
-  - `markdown` — summary table for `$GITHUB_STEP_SUMMARY` or PR comments.
+  - `github`: workflow commands (`::error file=...,title=<rule>::...`) for inline PR annotations.
+  - `markdown`: summary table for `$GITHUB_STEP_SUMMARY` or PR comments.
 - `check --json` prints one compact JSON document. Schema findings include `field` and a JSON
   `pointer` into the revision:
 
@@ -163,13 +162,13 @@ Run `./bloodoas explain <rule-id>` for the full explanation and example.
 Schema rules resolve local `$ref` chains and look through array `items` (so `GET /pets` returning
 an array of `Pet` is checked like an object response). They inspect direct `properties` maps only:
 schemas composed with `allOf`/`oneOf`/`anyOf`, external refs and nested object properties are not
-checked yet, and matching is exact on path, lowercase method, media type and status code — which
-keeps false positives low.
+checked yet. Matching is exact on path, lowercase method, media type and status code, which keeps
+false positives low.
 
 ## Policy file
 
 ```yaml
-# bloodoas.yaml — commit it next to your spec
+# bloodoas.yaml: commit it next to your spec
 fail_on: error        # error | warn | never
 
 rules:
@@ -211,7 +210,7 @@ bless:
 
 ## Use it in your repository
 
-- **GitHub Action** — see [`action.yml`](action.yml). It downloads the pinned release binary for
+- **GitHub Action**: see [`action.yml`](action.yml). It downloads the pinned release binary for
   the runner, runs `check`, and fails the job on breaking changes without uploading specs:
 
   ```yaml
@@ -228,11 +227,11 @@ bless:
   scanning, write `--format sarif` to a `.sarif` file and upload it with GitHub's
   `upload-sarif` action; for inline PR annotations run `bloodoas check ... --format github`.
 
-- **Binary** — `blood build -o bloodoas` produces a self-contained executable (about 0.6 MB on
+- **Binary**: `blood build -o bloodoas` produces a self-contained executable (about 0.6 MB on
   macOS arm64). Tagging `v*` runs the [release workflow](.github/workflows/release.yml), which
   builds `bloodoas-linux-x64`, `bloodoas-linux-arm64` and `bloodoas-macos-arm64` and attaches them
   to the GitHub release the action downloads.
-- **WASM / npm** — the string-in/string-out entry points (`check_json`, `fix_yaml`) live in
+- **WASM / npm**: the string-in/string-out entry points (`check_json`, `fix_yaml`) live in
   [`wasm.blood`](wasm.blood); publishing an npm package and browser playground is planned.
 
 ## Build and develop
