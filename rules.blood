@@ -85,6 +85,8 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_parameter_required_added(),
         rule_request_property_removed(),
         rule_enum_values_removed(),
+        rule_parameter_removed(),
+        rule_nullable_changed(),
     ]
 }
 
@@ -323,5 +325,54 @@ priv fn rule_enum_values_removed() -> RuleInfo {
         why: "Clients that send a removed value now get a validation error, and clients that expect to receive it no longer handle a documented outcome.",
         fix: "`bloodoas fix` adds the removed values back to the property's `enum` list while keeping any values the revision added.",
         example: example_enum_values_removed(),
+    }
+}
+
+priv fn example_parameter_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameters:",
+        "    - name: status",
+        "      in: query",
+        "      required: false",
+        "revision:",
+        "  parameters: []",
+        "",
+        "result: GET /invoices parameter 'status' (query) was removed (breaking).",
+    ], "\n")
+}
+
+priv fn example_nullable_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  property paid_at: { type: string, nullable: true }",
+        "revision:",
+        "  property paid_at: { type: string, nullable: false }",
+        "",
+        "result: property 'paid_at' is no longer nullable (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_removed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-removed",
+        title: "Parameter removed",
+        severity: .Error,
+        what: "A query, header or cookie parameter from the base spec is missing from the operation in the revision.",
+        why: "Clients built against the base spec still send the parameter. Servers that reject unknown parameters return a validation error, and servers that ignore it silently drop behavior the client depends on.",
+        fix: "`bloodoas fix` copies the removed parameter from the base spec back into the operation's `parameters` list.",
+        example: example_parameter_removed(),
+    }
+}
+
+priv fn rule_nullable_changed() -> RuleInfo {
+    RuleInfo {
+        id: "nullable-changed",
+        title: "Property is no longer nullable",
+        severity: .Error,
+        what: "A request or response property allowed null in the base spec (via `nullable: true` or a type list containing null) and no longer allows it in the revision.",
+        why: "Clients that send null now get a validation error, and clients that expect null in responses may fail to decode or crash on the new value.",
+        fix: "`bloodoas fix` restores the base spec's nullability on the property: `nullable: true` for OpenAPI 3.0 schemas, or the original type list for OpenAPI 3.1 schemas.",
+        example: example_nullable_changed(),
     }
 }

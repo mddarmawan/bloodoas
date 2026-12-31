@@ -1,0 +1,52 @@
+openapi: 3.0.3
+info:
+  title: Billing
+  version: 1.1.0
+paths:
+  /invoices:
+    get:
+      summary: List invoices
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invoices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paid_at:
+                    type: string
+                    nullable: false
+                  coupon:
+                    type: string
+                  priority:
+                    type: integer
+                    enum: [10, 20, 30]
+    post:
+      summary: Create invoice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tier:
+                  type: integer
+                  enum: [1, 2]
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string

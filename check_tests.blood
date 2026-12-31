@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 8
+    assert all.len() == 10
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -250,4 +250,100 @@ test "account specs with identical content produce no findings" {
         let fixed = fix_specs(old, new)
         assert fixed.applied.len() == 0
     }
+}
+
+test "billing revision trips enum, parameter and nullable rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/billing-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/billing-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 4
+        assert findings[0].rule == "enum-values-removed"
+        assert findings[0].subject == "POST /invoices request property 'tier' enum removed values: 3"
+        assert findings[0].field == "tier"
+        assert findings[1].rule == "parameter-removed"
+        assert findings[1].subject == "GET /invoices parameter 'status' (query) was removed"
+        assert findings[1].field == "status"
+        assert findings[2].rule == "nullable-changed"
+        assert findings[2].subject == "GET /invoices response 200 property 'paid_at' is no longer nullable"
+        assert findings[2].response_code == "200"
+        assert findings[3].rule == "nullable-changed"
+        assert findings[3].subject == "GET /invoices response 200 property 'coupon' is no longer nullable"
+    }
+}
+
+test "fix repairs enum, parameter and nullable rules and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/billing-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/billing-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 4
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let params = pointer_get(reparsed, "/paths/~1invoices/get/parameters") ?? .Null
+        assert seq_count(params) == 2
+        let restored = pointer_get(reparsed, "/paths/~1invoices/get/parameters/1/name") ?? .Null
+        assert restored == .Str { s: "status" }
+
+        let tier = pointer_get(reparsed, "/paths/~1invoices/post/requestBody/content/application~1json/schema/properties/tier") ?? .Null
+        let tier_enum = enum_items(map_get(tier, "enum") ?? .Null)
+        assert tier_enum.len() == 3
+        assert enum_has(tier_enum, .Int { n: 3 })
+
+        let paid_at = pointer_get(reparsed, "/paths/~1invoices/get/responses/200/content/application~1json/schema/properties/paid_at") ?? .Null
+        assert map_get(paid_at, "nullable") == .Some(.Bool { b: true })
+        let coupon = pointer_get(reparsed, "/paths/~1invoices/get/responses/200/content/application~1json/schema/properties/coupon") ?? .Null
+        assert map_get(coupon, "nullable") == .Some(.Bool { b: true })
+
+        let priority = pointer_get(reparsed, "/paths/~1invoices/get/responses/200/content/application~1json/schema/properties/priority") ?? .Null
+        let priority_enum = enum_items(map_get(priority, "enum") ?? .Null)
+        assert priority_enum.len() == 3
+    }
+}
+
+test "nullable rule handles OpenAPI 3.1 type arrays" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /notes:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  note:",
+        "                    type: [string, 'null']",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /notes:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  note:",
+        "                    type: string",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "nullable-changed"
+    assert findings[0].subject == "GET /notes response 200 property 'note' is no longer nullable"
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 1
+    assert check_specs(old, result.fixed).len() == 0
+    let note = pointer_get(result.fixed, "/paths/~1notes/get/responses/200/content/application~1json/schema/properties/note") ?? .Null
+    let ty = map_get(note, "type") ?? .Null
+    assert ty is .Seq { .. }
+    assert json_emit(ty) == "[\"string\",\"null\"]"
 }

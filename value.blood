@@ -354,3 +354,47 @@ pub fn string_list_has(list: Vec<str>, want: str) -> bool {
     }
     false
 }
+
+/// Scalar values of an enum array (strings, integers and booleans keep their original type).
+pub fn enum_items(v: Value) -> Vec<Value> {
+    let out: Vec<Value> = []
+    if v is .Seq { items } {
+        for it in items {
+            match it {
+                .Str { .. } => out.push(it.clone()),
+                .Int { .. } => out.push(it.clone()),
+                .Bool { .. } => out.push(it.clone()),
+                _ => {},
+            }
+        }
+    }
+    out
+}
+
+/// Canonical key used to compare enum values across specs.
+pub fn enum_key(v: Value) -> str {
+    match v {
+        .Str { s } => "s:$s",
+        .Int { n } => "i:$n",
+        .Bool { b } => "b:$b",
+        _ => "",
+    }
+}
+
+/// Human-readable label for an enum value.
+pub fn enum_label(v: Value) -> str {
+    match v {
+        .Str { s } => s.clone(),
+        .Int { n } => "$n",
+        .Bool { b } => if b { "true" } else { "false" },
+        _ => "",
+    }
+}
+
+pub fn enum_has(list: Vec<Value>, want: Value) -> bool {
+    let key = enum_key(want)
+    for v in list {
+        if enum_key(v) == key { return true }
+    }
+    false
+}
