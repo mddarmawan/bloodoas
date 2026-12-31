@@ -90,6 +90,8 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_enum_values_removed(),
         rule_parameter_removed(),
         rule_nullable_changed(),
+        rule_parameter_location_changed(),
+        rule_request_body_required_added(),
     ]
 }
 
@@ -377,5 +379,60 @@ priv fn rule_nullable_changed() -> RuleInfo {
         why: "Clients that send null now get a validation error, and clients that expect null in responses may fail to decode or crash on the new value.",
         fix: "`bloodoas fix` restores the base spec's nullability on the property: `nullable: true` for OpenAPI 3.0 schemas, or the original type list for OpenAPI 3.1 schemas.",
         example: example_nullable_changed(),
+    }
+}
+
+priv fn example_parameter_location_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameters:",
+        "    - name: api_key",
+        "      in: query",
+        "revision:",
+        "  parameters:",
+        "    - name: api_key",
+        "      in: header",
+        "",
+        "result: parameter 'api_key' moved from query to header (breaking).",
+    ], "\n")
+}
+
+priv fn example_request_body_required_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  requestBody:",
+        "    required: false",
+        "    content:",
+        "      application/json:",
+        "        schema: { type: object }",
+        "revision:",
+        "  requestBody:",
+        "    required: true",
+        "",
+        "result: request body is now required (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_location_changed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-location-changed",
+        title: "Parameter moved to another location",
+        severity: .Error,
+        what: "A request parameter keeps its name in the revision but moves to a different location, such as query to header.",
+        why: "Clients built against the base spec send the parameter where it used to belong. The server now reads it from another place, so the old value is ignored or rejected.",
+        fix: "`bloodoas fix` copies the base spec parameter back to the operation's `parameters` list at its original location and leaves the new one in place, so old and new clients both work.",
+        example: example_parameter_location_changed(),
+    }
+}
+
+priv fn rule_request_body_required_added() -> RuleInfo {
+    RuleInfo {
+        id: "request-body-required-added",
+        title: "Request body is now required",
+        severity: .Error,
+        what: "An operation's request body is required in the revision although the base spec marked it optional or had none.",
+        why: "Clients that used to call the operation without a body now fail validation.",
+        fix: "`bloodoas fix` sets `required: false` on the request body in the revision.",
+        example: example_request_body_required_added(),
     }
 }

@@ -33,6 +33,7 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     append_findings(mut findings, schema.enum_removed)
     check_parameter_removed(old, new, ops, mut findings)
     append_findings(mut findings, schema.nullable_changed)
+    check_request_body_required_added(old, new, ops, mut findings)
     findings
 }
 
@@ -351,6 +352,22 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 subject: f.subject.clone(),
                 action: "allowed null again as in the base spec",
             })
+        } else if f.rule == "parameter-location-changed" {
+            let next = fix_parameter_removed(old, move fixed, f.old_pointer, f.path, f.method)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the parameter at its original location",
+            })
+        } else if f.rule == "request-body-required-added" {
+            let next = fix_request_body_required_added(move fixed, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "made the request body optional again",
+            })
         }
     }
     FixResult { fixed, applied }
@@ -471,6 +488,7 @@ priv fn check_parameter_required_added(old: Value, new: Value, ops: Vec<OpRef>, 
         let new_params = collect_parameters(new, op.path, op.method)
         for np in new_params {
             if np.location == "path" || !np.required { continue }
+            if param_name_elsewhere(old_params, np.name, np.location) { continue }
             let old_p = find_param(old_params, np.name, np.location)
             let was_optional = match old_p {
                 .Some(prev) => !prev.required,
@@ -620,8 +638,26 @@ priv fn check_parameter_removed(old: Value, new: Value, ops: Vec<OpRef>, mut fin
                 continue
             }
             let verb = method_upper(op.method)
-            let subject = "$verb ${op.path} parameter '${prev.name}' (${prev.location}) was removed"
             let op_ptr = operation_pointer(op.path, op.method)
+            let moved = other_location(new_params, prev.name, prev.location)
+            if moved is .Some(new_loc) {
+                let subject = "$verb ${op.path} parameter '${prev.name}' moved from ${prev.location} to $new_loc"
+                findings.push(Finding {
+                    rule: "parameter-location-changed",
+                    severity: .Error,
+                    path: op.path.clone(),
+                    old_path: op.old_path.clone(),
+                    method: op.method.clone(),
+                    response_code: "",
+                    field: prev.name.clone(),
+                    pointer: "$op_ptr/parameters",
+                    old_pointer: prev.pointer.clone(),
+                    subject,
+                    message: "Parameter '${prev.name}' of $verb ${op.path} moved from ${prev.location} to $new_loc; clients that still send it in ${prev.location} will be ignored or rejected. Run `bloodoas fix` to keep the old location working.",
+                })
+                continue
+            }
+            let subject = "$verb ${op.path} parameter '${prev.name}' (${prev.location}) was removed"
             findings.push(Finding {
                 rule: "parameter-removed",
                 severity: .Error,
@@ -796,4 +832,56 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
         }
     }
     SchemaFindings { required_added, response_removed, type_changed, request_removed, enum_removed, nullable_changed }
+}
+
+priv fn param_name_elsewhere(params: Vec<ParamUse>, name: str, location: str) -> bool {
+    for p in params {
+        if p.name == name && p.location != location { return true }
+    }
+    false
+}
+
+priv fn other_location(params: Vec<ParamUse>, name: str, location: str) -> Option<str> {
+    for p in params {
+        if p.name == name && p.location != location { return .Some(p.location.clone()) }
+    }
+    .None
+}
+
+priv fn check_request_body_required_added(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let old_rb_ptr = "${operation_pointer(op.old_path, op.method)}/requestBody"
+        let old_rb_resolved = resolve_pointer(old, old_rb_ptr) ?? old_rb_ptr.clone()
+        let old_rb = pointer_get(old, old_rb_resolved) ?? .Null
+        let old_required = if old_rb is .Map { .. } { bool_field(old_rb, "required") } else { false }
+        if old_required { continue }
+        let new_rb_ptr = "${operation_pointer(op.path, op.method)}/requestBody"
+        let new_rb_resolved = resolve_pointer(new, new_rb_ptr) ?? new_rb_ptr.clone()
+        let new_rb = pointer_get(new, new_rb_resolved) ?? .Null
+        if !(new_rb is .Map { .. }) { continue }
+        if !bool_field(new_rb, "required") { continue }
+        let verb = method_upper(op.method)
+        let subject = "$verb ${op.path} request body is now required"
+        findings.push(Finding {
+            rule: "request-body-required-added",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: "",
+            field: "requestBody",
+            pointer: new_rb_resolved.clone(),
+            old_pointer: "",
+            subject,
+            message: "Request body on $verb ${op.path} is required now but was optional or absent before; clients that send no body will fail validation. Run `bloodoas fix` to make it optional again.",
+        })
+    }
+}
+
+priv fn fix_request_body_required_added(move cur: Value, pointer: str) -> Value {
+    let opt = pointer_get(cur, pointer)
+    if opt is .None { return cur }
+    let rb = opt ?? .Null
+    let updated = map_set(rb, "required", .Bool { b: false })
+    pointer_set(cur, pointer, updated)
 }

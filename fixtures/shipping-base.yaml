@@ -1,0 +1,59 @@
+openapi: 3.0.3
+info:
+  title: Shipping
+  version: 1.0.0
+paths:
+  /shipments:
+    post:
+      summary: Create shipment
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                order_id:
+                  type: string
+                weight:
+                  type: number
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  order_id:
+                    type: string
+                  weight:
+                    type: number
+  /track:
+    get:
+      summary: Track a shipment
+      parameters:
+        - name: api_key
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tracking info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  weight:
+                    type: number

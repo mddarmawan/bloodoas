@@ -264,7 +264,7 @@ priv fn str_field(v: Value, key: str) -> str {
     }
 }
 
-priv fn bool_field(v: Value, key: str) -> bool {
+pub fn bool_field(v: Value, key: str) -> bool {
     match map_get(v, key) {
         .Some(fv) => match fv {
             .Bool { b } => b,

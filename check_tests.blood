@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 10
+    assert all.len() == 12
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -468,5 +468,54 @@ test "fix repairs findings across a renamed path parameter" {
         assert pointer_get(reparsed, "/paths/~1pets~1{petId}/get/responses/404") is .Some(.Map { .. })
         let expand = pointer_get(reparsed, "/paths/~1pets~1{petId}/get/parameters/1/required") ?? .Null
         assert expand == .Bool { b: false }
+    }
+}
+
+test "shipping revision trips parameter location and request body rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/shipping-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/shipping-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 2
+
+        assert findings[0].rule == "parameter-location-changed"
+        assert findings[0].field == "api_key"
+        assert findings[0].subject == "GET /track parameter 'api_key' moved from query to header"
+
+        assert findings[1].rule == "request-body-required-added"
+        assert findings[1].field == "requestBody"
+        assert findings[1].subject == "POST /shipments request body is now required"
+        assert findings[1].pointer == "/paths/~1shipments/post/requestBody"
+    }
+}
+
+test "fix repairs moved parameters and newly required request bodies" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/shipping-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/shipping-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 2
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let params = pointer_get(reparsed, "/paths/~1track/get/parameters") ?? .Null
+        assert seq_count(params) == 3
+        let restored = pointer_get(reparsed, "/paths/~1track/get/parameters/2") ?? .Null
+        assert map_get(restored, "name") == .Some(.Str { s: "api_key" })
+        assert map_get(restored, "in") == .Some(.Str { s: "query" })
+        assert map_get(restored, "required") == .Some(.Bool { b: false })
+
+        let body_required = pointer_get(reparsed, "/paths/~1shipments/post/requestBody/required") ?? .Null
+        assert body_required == .Bool { b: false }
+    }
+}
+
+test "identical shipping specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/shipping-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/shipping-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
     }
 }
