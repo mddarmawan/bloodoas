@@ -5,7 +5,7 @@ branding:
   color: purple
 inputs:
   base:
-    description: Base OpenAPI spec path (or git ref:path once fetched, e.g. origin/main:openapi.yaml)
+    description: Base OpenAPI spec as a file path or git ref:path (e.g. origin/main:openapi.yaml)
     required: true
   revision:
     description: Revised OpenAPI spec path
@@ -21,7 +21,7 @@ inputs:
   version:
     description: bloodoas release tag to download
     required: false
-    default: v0.3.0
+    default: v0.4.0
 runs:
   using: composite
   steps:
