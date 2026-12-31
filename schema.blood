@@ -214,3 +214,110 @@ priv fn bool_field(v: Value, key: str) -> bool {
         .None => false,
     }
 }
+
+@derive(Eq, Show)
+pub struct PropUse {
+    pub name: str,
+    pub pointer: str,
+    pub owner: str,
+}
+
+@derive(Eq, Show)
+pub struct ReqUse {
+    pub name: str,
+    pub owner: str,
+}
+
+/// Direct and `allOf`-merged properties of an object schema. Later duplicates keep the first
+/// definition. Nested `allOf` branches are followed up to a depth of 16.
+pub fn effective_properties(spec: Value, schema_ptr: str) -> Vec<PropUse> {
+    let out: Vec<PropUse> = []
+    collect_properties(spec, schema_ptr, 0, mut out)
+    out
+}
+
+pub fn prop_has(props: Vec<PropUse>, name: str) -> bool {
+    for p in props {
+        if p.name == name { return true }
+    }
+    false
+}
+
+pub fn find_prop(props: Vec<PropUse>, name: str) -> Option<PropUse> {
+    for p in props {
+        if p.name == name { return .Some(p.clone()) }
+    }
+    .None
+}
+
+priv fn collect_properties(spec: Value, schema_ptr: str, depth: u64, mut out: Vec<PropUse>) {
+    if depth > 16 { return }
+    let schema_opt = pointer_get(spec, schema_ptr)
+    if schema_opt is .None { return }
+    let schema = schema_opt ?? .Null
+    if !(schema is .Map { .. }) { return }
+    match map_get(schema, "properties") {
+        .Some(props) => {
+            if props is .Map { entries } {
+                for pe in entries {
+                    if prop_has(out, pe.key) { continue }
+                    let raw = "${schema_ptr}/properties/${pointer_escape(pe.key)}"
+                    let ptr = resolve_pointer(spec, raw) ?? raw.clone()
+                    out.push(PropUse { name: pe.key.clone(), pointer: ptr, owner: schema_ptr.clone() })
+                }
+            }
+        },
+        .None => {},
+    }
+    match map_get(schema, "allOf") {
+        .Some(branches) => {
+            if branches is .Seq { items } {
+                for i in 0..items.len() {
+                    let raw = "${schema_ptr}/allOf/${i}"
+                    let branch_ptr = resolve_pointer(spec, raw) ?? raw.clone()
+                    collect_properties(spec, branch_ptr, depth + 1, mut out)
+                }
+            }
+        },
+        .None => {},
+    }
+}
+
+/// Direct and `allOf`-merged `required` entries of an object schema.
+pub fn effective_required(spec: Value, schema_ptr: str) -> Vec<ReqUse> {
+    let out: Vec<ReqUse> = []
+    collect_required(spec, schema_ptr, 0, mut out)
+    out
+}
+
+pub fn req_has(list: Vec<ReqUse>, name: str) -> bool {
+    for r in list {
+        if r.name == name { return true }
+    }
+    false
+}
+
+priv fn collect_required(spec: Value, schema_ptr: str, depth: u64, mut out: Vec<ReqUse>) {
+    if depth > 16 { return }
+    let schema_opt = pointer_get(spec, schema_ptr)
+    if schema_opt is .None { return }
+    let schema = schema_opt ?? .Null
+    if !(schema is .Map { .. }) { return }
+    for name in string_list(map_get(schema, "required") ?? .Null) {
+        if !req_has(out, name) {
+            out.push(ReqUse { name: name.clone(), owner: schema_ptr.clone() })
+        }
+    }
+    match map_get(schema, "allOf") {
+        .Some(branches) => {
+            if branches is .Seq { items } {
+                for i in 0..items.len() {
+                    let raw = "${schema_ptr}/allOf/${i}"
+                    let branch_ptr = resolve_pointer(spec, raw) ?? raw.clone()
+                    collect_required(spec, branch_ptr, depth + 1, mut out)
+                }
+            }
+        },
+        .None => {},
+    }
+}

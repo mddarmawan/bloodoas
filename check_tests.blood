@@ -347,3 +347,74 @@ test "nullable rule handles OpenAPI 3.1 type arrays" {
     assert ty is .Seq { .. }
     assert json_emit(ty) == "[\"string\",\"null\"]"
 }
+
+test "allOf branches are merged for schema rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/composed-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/composed-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 5
+
+        assert findings[0].rule == "required-request-field-added"
+        assert findings[0].field == "currency"
+        assert findings[0].pointer == "/components/schemas/NewOrderBase"
+
+        assert findings[1].rule == "property-type-changed"
+        assert findings[1].field == "receipt_url"
+        assert findings[1].subject == "POST /orders response 201 property 'receipt_url' type changed (string -> integer)"
+
+        assert findings[2].rule == "request-property-removed"
+        assert findings[2].field == "note"
+        assert findings[2].subject == "POST /orders request property 'note' removed"
+
+        assert findings[3].rule == "enum-values-removed"
+        assert findings[3].field == "channel"
+        assert findings[3].subject == "POST /orders request property 'channel' enum removed values: partner"
+
+        assert findings[4].rule == "enum-values-removed"
+        assert findings[4].field == "state"
+        assert findings[4].response_code == "201"
+        assert findings[4].subject == "POST /orders response 201 property 'state' enum removed values: shipped"
+    }
+}
+
+test "fix repairs allOf schema findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/composed-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/composed-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 5
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let base_req = pointer_get(reparsed, "/components/schemas/NewOrderBase/required") ?? .Null
+        let req_names = string_list(base_req)
+        assert req_names.len() == 1 && req_names[0] == "items"
+
+        let request_schema = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema") ?? .Null
+        let request_props = map_get(request_schema, "properties") ?? .Null
+        assert map_has(request_props, "note")
+        let channel = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema/allOf/1/properties/channel") ?? .Null
+        let channel_enum = enum_items(map_get(channel, "enum") ?? .Null)
+        assert channel_enum.len() == 3
+        assert enum_has(channel_enum, .Str { s: "partner" })
+
+        let receipt = pointer_get(reparsed, "/paths/~1orders/post/responses/201/content/application~1json/schema/allOf/1/properties/receipt_url") ?? .Null
+        assert map_get(receipt, "type") == .Some(.Str { s: "string" })
+
+        let state = pointer_get(reparsed, "/components/schemas/OrderBase/properties/state") ?? .Null
+        let state_enum = enum_items(map_get(state, "enum") ?? .Null)
+        assert state_enum.len() == 3
+        assert enum_has(state_enum, .Str { s: "shipped" })
+    }
+}
+
+test "identical composed specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/composed-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/composed-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}

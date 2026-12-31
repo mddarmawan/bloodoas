@@ -1,0 +1,57 @@
+openapi: 3.0.3
+info:
+  title: Orders
+  version: 1.0.0
+paths:
+  /orders:
+    post:
+      summary: Create order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/NewOrderBase'
+                - type: object
+                  properties:
+                    note:
+                      type: string
+                    channel:
+                      type: string
+                      enum: [web, app, partner]
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/OrderBase'
+                  - type: object
+                    properties:
+                      receipt_url:
+                        type: string
+                      total:
+                        type: number
+components:
+  schemas:
+    NewOrderBase:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+        currency:
+          type: string
+    OrderBase:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+          enum: [new, paid, shipped]

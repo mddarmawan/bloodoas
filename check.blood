@@ -160,12 +160,11 @@ priv fn eval_required_request_field_added(
     mut out: Vec<Finding>,
 ) {
     if ou.response_code != "" { return }
-    let old_schema = pointer_get(old, ou.pointer) ?? .Null
-    let new_schema = pointer_get(new, nu.pointer) ?? .Null
-    let old_req = string_list(map_get(old_schema, "required") ?? .Null)
-    let new_req = string_list(map_get(new_schema, "required") ?? .Null)
-    for name in new_req {
-        if string_list_has(old_req, name) { continue }
+    let old_req = effective_required(old, ou.pointer)
+    let new_req = effective_required(new, nu.pointer)
+    for req in new_req {
+        let name = req.name.clone()
+        if req_has(old_req, name) { continue }
         let verb = method_upper(op.method)
         let subject = "$verb ${op.path} request field '$name' is now required"
         out.push(Finding {
@@ -175,7 +174,7 @@ priv fn eval_required_request_field_added(
             method: op.method.clone(),
             response_code: "",
             field: name.clone(),
-            pointer: nu.pointer.clone(),
+            pointer: req.owner.clone(),
             old_pointer: ou.pointer.clone(),
             subject,
             message: "Request field '$name' on $verb ${op.path} is required now but optional (or absent) before; clients that do not send it will get a validation error. Run `bloodoas fix` to make it optional again.",
@@ -192,30 +191,26 @@ priv fn eval_response_property_removed(
     mut out: Vec<Finding>,
 ) {
     if ou.response_code == "" { return }
-    let old_schema = pointer_get(old, ou.pointer) ?? .Null
-    let new_schema = pointer_get(new, nu.pointer) ?? .Null
-    let old_props = map_get(old_schema, "properties") ?? .Null
-    let new_props = map_get(new_schema, "properties") ?? .Null
-    if old_props is .Map { entries } {
-        if new_props is .Map { .. } {
-            for pe in entries {
-                if map_has(new_props, pe.key) { continue }
-                let verb = method_upper(op.method)
-                let subject = "$verb ${op.path} response ${ou.response_code} property '${pe.key}' removed"
-                out.push(Finding {
-                    rule: "response-property-removed",
-                    severity: .Error,
-                    path: op.path.clone(),
-                    method: op.method.clone(),
-                    response_code: ou.response_code.clone(),
-                    field: pe.key.clone(),
-                    pointer: nu.pointer.clone(),
-                    old_pointer: ou.pointer.clone(),
-                    subject,
-                    message: "Response property '${pe.key}' of $verb ${op.path} (${ou.response_code}) was removed; clients that read it lose a documented field. Run `bloodoas fix` to restore it.",
-                })
-            }
-        }
+    let old_props = effective_properties(old, ou.pointer)
+    let new_props = effective_properties(new, nu.pointer)
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    for pe in old_props {
+        if prop_has(new_props, pe.name) { continue }
+        let name = pe.name.clone()
+        let verb = method_upper(op.method)
+        let subject = "$verb ${op.path} response ${ou.response_code} property '$name' removed"
+        out.push(Finding {
+            rule: "response-property-removed",
+            severity: .Error,
+            path: op.path.clone(),
+            method: op.method.clone(),
+            response_code: ou.response_code.clone(),
+            field: name.clone(),
+            pointer: nu.pointer.clone(),
+            old_pointer: ou.pointer.clone(),
+            subject,
+            message: "Response property '$name' of $verb ${op.path} (${ou.response_code}) was removed; clients that read it lose a documented field. Run `bloodoas fix` to restore it.",
+        })
     }
 }
 
@@ -227,41 +222,37 @@ priv fn check_type_changed_pair(
     nu: SchemaUse,
     mut findings: Vec<Finding>,
 ) {
-    let old_schema = pointer_get(old, ou.pointer) ?? .Null
-    let new_schema = pointer_get(new, nu.pointer) ?? .Null
-    let old_props = map_get(old_schema, "properties") ?? .Null
-    let new_props = map_get(new_schema, "properties") ?? .Null
-    if old_props is .Map { entries } {
-        if new_props is .Map { .. } {
-            for pe in entries {
-                if !map_has(new_props, pe.key) { continue }
-                let old_raw = "${ou.pointer}/properties/${pointer_escape(pe.key)}"
-                let new_raw = "${nu.pointer}/properties/${pointer_escape(pe.key)}"
-                let old_ptr = resolve_pointer(old, old_raw) ?? old_raw.clone()
-                let new_ptr = resolve_pointer(new, new_raw) ?? new_raw.clone()
-                let old_node = pointer_get(old, old_ptr) ?? .Null
-                let new_node = pointer_get(new, new_ptr) ?? .Null
-                let old_type = str_or_empty(map_get(old_node, "type") ?? .Null)
-                let new_type = str_or_empty(map_get(new_node, "type") ?? .Null)
-                if old_type.len() == 0 || new_type.len() == 0 || old_type == new_type {
-                    continue
-                }
-                let verb = method_upper(op.method)
-                let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
-                let subject = "$verb ${op.path} $where_text property '${pe.key}' type changed ($old_type -> $new_type)"
-                findings.push(Finding {
-                    rule: "property-type-changed",
-                    severity: .Error,
-                    path: op.path.clone(),
-                    method: op.method.clone(),
-                    response_code: ou.response_code.clone(),
-                    field: pe.key.clone(),
-                    pointer: new_ptr.clone(),
-                    old_pointer: old_ptr.clone(),
-                    subject,
-                    message: "Property '${pe.key}' on $verb ${op.path} ($where_text) changed type from $old_type to $new_type; clients built for the old type will break. Run `bloodoas fix` to restore it.",
-                })
+    let old_props = effective_properties(old, ou.pointer)
+    let new_props = effective_properties(new, nu.pointer)
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    for pe in old_props {
+        let found = find_prop(new_props, pe.name)
+        if found is .Some(np) {
+            let name = pe.name.clone()
+            let old_ptr = pe.pointer.clone()
+            let new_ptr = np.pointer.clone()
+            let old_node = pointer_get(old, old_ptr) ?? .Null
+            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let old_type = str_or_empty(map_get(old_node, "type") ?? .Null)
+            let new_type = str_or_empty(map_get(new_node, "type") ?? .Null)
+            if old_type.len() == 0 || new_type.len() == 0 || old_type == new_type {
+                continue
             }
+            let verb = method_upper(op.method)
+            let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
+            let subject = "$verb ${op.path} $where_text property '$name' type changed ($old_type -> $new_type)"
+            findings.push(Finding {
+                rule: "property-type-changed",
+                severity: .Error,
+                path: op.path.clone(),
+                method: op.method.clone(),
+                response_code: ou.response_code.clone(),
+                field: name.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Property '$name' on $verb ${op.path} ($where_text) changed type from $old_type to $new_type; clients built for the old type will break. Run `bloodoas fix` to restore it.",
+            })
         }
     }
 }
@@ -442,25 +433,28 @@ priv fn fix_response_property_removed(
     new_ptr: str,
     field: str,
 ) -> Value {
-    let old_schema = pointer_get(old, old_ptr) ?? .Null
-    let old_props = map_get(old_schema, "properties") ?? .Null
-    let old_prop_opt = map_get(old_props, field)
-    if old_prop_opt is .None { return cur }
-    let old_prop = old_prop_opt ?? .Null
+    let old_props = effective_properties(old, old_ptr)
+    let found = find_prop(old_props, field)
+    let old_prop = if found is .Some(fp) {
+        pointer_get(old, fp.pointer) ?? .Null
+    } else {
+        return cur
+    }
     let new_opt = pointer_get(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_schema = new_opt ?? .Null
     let new_props = map_get(new_schema, "properties") ?? .Map { entries: [] }
     let new_props2 = map_set(new_props, field, old_prop)
     let new_schema1 = map_set(new_schema, "properties", new_props2)
-    let old_req = string_list(map_get(old_schema, "required") ?? .Null)
-    let new_schema2 = if string_list_has(old_req, field) {
-        let new_req = string_list(map_get(new_schema1, "required") ?? .Null)
-        if string_list_has(new_req, field) {
+    let old_req = effective_required(old, old_ptr)
+    let new_req_uses = effective_required(cur, new_ptr)
+    let new_schema2 = if req_has(old_req, field) {
+        if req_has(new_req_uses, field) {
             new_schema1
         } else {
             let req_vals: Vec<Value> = []
-            for r in new_req { req_vals.push(.Str { s: r.clone() }) }
+            let existing = string_list(map_get(new_schema1, "required") ?? .Null)
+            for r in existing { req_vals.push(.Str { s: r.clone() }) }
             req_vals.push(.Str { s: field.clone() })
             map_set(new_schema1, "required", .Seq { items: req_vals })
         }
@@ -526,30 +520,26 @@ priv fn eval_request_property_removed(
     mut out: Vec<Finding>,
 ) {
     if ou.response_code != "" { return }
-    let old_schema = pointer_get(old, ou.pointer) ?? .Null
-    let new_schema = pointer_get(new, nu.pointer) ?? .Null
-    let old_props = map_get(old_schema, "properties") ?? .Null
-    let new_props = map_get(new_schema, "properties") ?? .Null
-    if old_props is .Map { entries } {
-        if new_props is .Map { .. } {
-            for pe in entries {
-                if map_has(new_props, pe.key) { continue }
-                let verb = method_upper(op.method)
-                let subject = "$verb ${op.path} request property '${pe.key}' removed"
-                out.push(Finding {
-                    rule: "request-property-removed",
-                    severity: .Error,
-                    path: op.path.clone(),
-                    method: op.method.clone(),
-                    response_code: "",
-                    field: pe.key.clone(),
-                    pointer: nu.pointer.clone(),
-                    old_pointer: ou.pointer.clone(),
-                    subject,
-                    message: "Request property '${pe.key}' of $verb ${op.path} was removed; clients that still send it may be rejected or lose data. Run `bloodoas fix` to restore it.",
-                })
-            }
-        }
+    let old_props = effective_properties(old, ou.pointer)
+    let new_props = effective_properties(new, nu.pointer)
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    for pe in old_props {
+        if prop_has(new_props, pe.name) { continue }
+        let name = pe.name.clone()
+        let verb = method_upper(op.method)
+        let subject = "$verb ${op.path} request property '$name' removed"
+        out.push(Finding {
+            rule: "request-property-removed",
+            severity: .Error,
+            path: op.path.clone(),
+            method: op.method.clone(),
+            response_code: "",
+            field: name.clone(),
+            pointer: nu.pointer.clone(),
+            old_pointer: ou.pointer.clone(),
+            subject,
+            message: "Request property '$name' of $verb ${op.path} was removed; clients that still send it may be rejected or lose data. Run `bloodoas fix` to restore it.",
+        })
     }
 }
 
@@ -561,49 +551,45 @@ priv fn check_enum_pair(
     nu: SchemaUse,
     mut findings: Vec<Finding>,
 ) {
-    let old_schema = pointer_get(old, ou.pointer) ?? .Null
-    let new_schema = pointer_get(new, nu.pointer) ?? .Null
-    let old_props = map_get(old_schema, "properties") ?? .Null
-    let new_props = map_get(new_schema, "properties") ?? .Null
-    if old_props is .Map { entries } {
-        if new_props is .Map { .. } {
-            for pe in entries {
-                if !map_has(new_props, pe.key) { continue }
-                let old_raw = "${ou.pointer}/properties/${pointer_escape(pe.key)}"
-                let new_raw = "${nu.pointer}/properties/${pointer_escape(pe.key)}"
-                let old_ptr = resolve_pointer(old, old_raw) ?? old_raw.clone()
-                let new_ptr = resolve_pointer(new, new_raw) ?? new_raw.clone()
-                let old_node = pointer_get(old, old_ptr) ?? .Null
-                let new_node = pointer_get(new, new_ptr) ?? .Null
-                let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
-                let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
-                if old_enum.len() == 0 || new_enum.len() == 0 { continue }
-                let missing: Vec<Value> = []
-                for v in old_enum {
-                    if !enum_has(new_enum, v) { missing.push(v.clone()) }
-                }
-                if missing.len() == 0 { continue }
-                let missing_labels: Vec<str> = []
-                for m in missing {
-                    missing_labels.push(enum_label(m))
-                }
-                let verb = method_upper(op.method)
-                let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
-                let missing_text = std.text.join(missing_labels, ", ")
-                let subject = "$verb ${op.path} $where_text property '${pe.key}' enum removed values: $missing_text"
-                findings.push(Finding {
-                    rule: "enum-values-removed",
-                    severity: .Error,
-                    path: op.path.clone(),
-                    method: op.method.clone(),
-                    response_code: ou.response_code.clone(),
-                    field: pe.key.clone(),
-                    pointer: new_ptr.clone(),
-                    old_pointer: old_ptr.clone(),
-                    subject,
-                    message: "Enum on property '${pe.key}' of $verb ${op.path} ($where_text) no longer allows: $missing_text; clients that send or handle those values break. Run `bloodoas fix` to restore them.",
-                })
+    let old_props = effective_properties(old, ou.pointer)
+    let new_props = effective_properties(new, nu.pointer)
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    for pe in old_props {
+        let found = find_prop(new_props, pe.name)
+        if found is .Some(np) {
+            let name = pe.name.clone()
+            let old_ptr = pe.pointer.clone()
+            let new_ptr = np.pointer.clone()
+            let old_node = pointer_get(old, old_ptr) ?? .Null
+            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
+            let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
+            if old_enum.len() == 0 || new_enum.len() == 0 { continue }
+            let missing: Vec<Value> = []
+            for v in old_enum {
+                if !enum_has(new_enum, v) { missing.push(v.clone()) }
             }
+            if missing.len() == 0 { continue }
+            let missing_labels: Vec<str> = []
+            for m in missing {
+                missing_labels.push(enum_label(m))
+            }
+            let verb = method_upper(op.method)
+            let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
+            let missing_text = std.text.join(missing_labels, ", ")
+            let subject = "$verb ${op.path} $where_text property '$name' enum removed values: $missing_text"
+            findings.push(Finding {
+                rule: "enum-values-removed",
+                severity: .Error,
+                path: op.path.clone(),
+                method: op.method.clone(),
+                response_code: ou.response_code.clone(),
+                field: name.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Enum on property '$name' of $verb ${op.path} ($where_text) no longer allows: $missing_text; clients that send or handle those values break. Run `bloodoas fix` to restore them.",
+            })
         }
     }
 }
@@ -718,37 +704,33 @@ priv fn check_nullable_pair(
     nu: SchemaUse,
     mut findings: Vec<Finding>,
 ) {
-    let old_schema = pointer_get(old, ou.pointer) ?? .Null
-    let new_schema = pointer_get(new, nu.pointer) ?? .Null
-    let old_props = map_get(old_schema, "properties") ?? .Null
-    let new_props = map_get(new_schema, "properties") ?? .Null
-    if old_props is .Map { entries } {
-        if new_props is .Map { .. } {
-            for pe in entries {
-                if !map_has(new_props, pe.key) { continue }
-                let old_raw = "${ou.pointer}/properties/${pointer_escape(pe.key)}"
-                let new_raw = "${nu.pointer}/properties/${pointer_escape(pe.key)}"
-                let old_ptr = resolve_pointer(old, old_raw) ?? old_raw.clone()
-                let new_ptr = resolve_pointer(new, new_raw) ?? new_raw.clone()
-                let old_node = pointer_get(old, old_ptr) ?? .Null
-                let new_node = pointer_get(new, new_ptr) ?? .Null
-                if allows_null(old_node) && !allows_null(new_node) {
-                    let verb = method_upper(op.method)
-                    let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
-                    let subject = "$verb ${op.path} $where_text property '${pe.key}' is no longer nullable"
-                    findings.push(Finding {
-                        rule: "nullable-changed",
-                        severity: .Error,
-                        path: op.path.clone(),
-                        method: op.method.clone(),
-                        response_code: ou.response_code.clone(),
-                        field: pe.key.clone(),
-                        pointer: new_ptr.clone(),
-                        old_pointer: old_ptr.clone(),
-                        subject,
-                        message: "Property '${pe.key}' on $verb ${op.path} ($where_text) allowed null before but no longer does; clients that send or handle null will break. Run `bloodoas fix` to allow null again.",
-                    })
-                }
+    let old_props = effective_properties(old, ou.pointer)
+    let new_props = effective_properties(new, nu.pointer)
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    for pe in old_props {
+        let found = find_prop(new_props, pe.name)
+        if found is .Some(np) {
+            let name = pe.name.clone()
+            let old_ptr = pe.pointer.clone()
+            let new_ptr = np.pointer.clone()
+            let old_node = pointer_get(old, old_ptr) ?? .Null
+            let new_node = pointer_get(new, new_ptr) ?? .Null
+            if allows_null(old_node) && !allows_null(new_node) {
+                let verb = method_upper(op.method)
+                let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
+                let subject = "$verb ${op.path} $where_text property '$name' is no longer nullable"
+                findings.push(Finding {
+                    rule: "nullable-changed",
+                    severity: .Error,
+                    path: op.path.clone(),
+                    method: op.method.clone(),
+                    response_code: ou.response_code.clone(),
+                    field: name.clone(),
+                    pointer: new_ptr.clone(),
+                    old_pointer: old_ptr.clone(),
+                    subject,
+                    message: "Property '$name' on $verb ${op.path} ($where_text) allowed null before but no longer does; clients that send or handle null will break. Run `bloodoas fix` to allow null again.",
+                })
             }
         }
     }
