@@ -21,7 +21,7 @@ inputs:
   version:
     description: bloodoas release tag to download
     required: false
-    default: v0.2.0
+    default: v0.3.0
 runs:
   using: composite
   steps:
@@ -50,4 +50,12 @@ runs:
         chmod +x "$bin_dir/bloodoas"
         args=(check "$BLOODOAS_BASE" "$BLOODOAS_REVISION" --fail-on "$BLOODOAS_FAIL_ON")
         if [ -n "$BLOODOAS_CONFIG" ]; then args+=(--config "$BLOODOAS_CONFIG"); fi
+        set +e
         "$bin_dir/bloodoas" "${args[@]}"
+        status=$?
+        set -e
+        # Markdown summary on the Actions run page; specs never leave the runner.
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          "$bin_dir/bloodoas" "${args[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY" || true
+        fi
+        exit "$status"
