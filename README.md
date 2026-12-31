@@ -10,7 +10,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.6 ms and the 8.3 MB Stripe spec in 620 ms, uses 75.2 MB peak memory and ships as a 0.86 MB binary: 3.1x, 2.5x, 8.0x and 44x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.5 ms and the 8.3 MB Stripe spec in 477 ms, uses 68.0 MB peak memory and ships as a 0.86 MB binary: 4.0x, 3.9x, 8.8x and 44x better than oasdiff.">
   </picture>
 </p>
 
@@ -20,11 +20,11 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.6.0).** Ten rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
-> specs from files or git refs, `allOf` schema composition, a policy file, `bloodoas.bless.yaml`
-> for accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown output, 53 tests, and a
-> reproducible benchmark against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what
-> is not here yet.
+> **Status: early (0.7.0).** Ten rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
+> specs from files or git refs, `allOf` schema composition, path template normalization, a policy
+> file, `bloodoas.bless.yaml` for accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown
+> output, 56 tests, and a reproducible benchmark against `oasdiff` and `openapi-changes`. See
+> [Roadmap](#roadmap) for what is not here yet.
 
 ## What bloodoas adds
 
@@ -47,9 +47,9 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
 | **Binary size** | **0.86 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **4.6 ms** | 14.4 ms | 32.4 ms |
-| **Stripe spec, 8.3 MB (median)** | **620 ms** | 1539 ms | 676 ms |
-| **Peak memory on Stripe** | **75.2 MB** | 600 MB | 629 MB |
+| **Petstore fixture (median)** | **4.5 ms** | 17.8 ms | 35.5 ms |
+| **Stripe spec, 8.3 MB (median)** | **477 ms** | 1845 ms | 1014 ms |
+| **Peak memory on Stripe** | **68.0 MB** | 599 MB | 628 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -69,18 +69,20 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | bloodoas | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **4.6 ms** | 14.4 ms | 32.4 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **619.7 ms** | 1539.2 ms | 675.5 ms |
-| Stripe, peak RSS | **75.2 MB** | 599.5 MB | 629.0 MB |
+| Petstore fixture (1 KB, 4 operations), median | **4.5 ms** | 17.8 ms | 35.5 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **476.9 ms** | 1844.7 ms | 1014.1 ms |
+| Stripe, peak RSS | **68.0 MB** | 598.7 MB | 628.4 MB |
 | Binary size | **0.86 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
 analyzing the same two documents on one machine; reproduce it with `bench/run.sh`. Medians move
-between runs: on this machine the Stripe figure has ranged from 539 to 886 ms for bloodoas, 1463
-to 1959 ms for oasdiff and 674 to 878 ms for openapi-changes. Builds before 0.5.0 scanned each
-operation's schemas once per rule; 0.5.0 consolidated that into one traversal and 0.6.0 added
-`allOf` merging on top. Rerun the benchmark on your own hardware before trusting a ratio.
+between runs: on this machine the Stripe figure has ranged from 477 to 886 ms for bloodoas, 1463
+to 1959 ms for oasdiff and 674 to 1014 ms for openapi-changes, and bloodoas has ranged from 3.9
+to 4.9 ms on the Petstore fixture. Builds before 0.5.0 scanned each operation's schemas once per
+rule; 0.5.0 consolidated that into one traversal, 0.6.0 added `allOf` merging, and 0.7.0 caches
+the schema checks per operation and builds path matching tables once. Rerun the benchmark on your
+own hardware before trusting a ratio.
 
 ## Try it in 30 seconds
 
@@ -175,11 +177,14 @@ Schema rules resolve local `$ref` chains and look through array `items` (so `GET
 an array of `Pet` is checked like an object response). Object schemas built with `allOf` are
 merged, including `$ref` branches and nested `allOf`, so properties and `required` entries from
 every branch are checked together. Parameter rules merge path-item and operation parameters, with
-the operation parameter winning when both define the same name and location. Enum rules compare
-string, integer and boolean values. Nullability is recognized from `nullable: true` (OpenAPI 3.0)
-and from type lists that include `null` (OpenAPI 3.1). Schemas composed with `oneOf`/`anyOf`,
-external refs and nested object properties are not checked yet. Matching is exact on path,
-lowercase method, media type and status code, which keeps false positives low.
+the operation parameter winning when both define the same name and location. Paths pair exactly
+first, then by template: `/pets/{id}` and `/pets/{petId}` are the same operation, so renaming a
+path parameter is not reported as a removed operation. Findings use the revision path, and fixes
+write into the revision path. Enum rules compare string, integer and boolean values. Nullability
+is recognized from `nullable: true` (OpenAPI 3.0) and from type lists that include `null`
+(OpenAPI 3.1). Schemas composed with `oneOf`/`anyOf`, external refs and nested object properties
+are not checked yet. Method, media type and status code matching is exact, which keeps false
+positives low.
 
 ## Policy file
 
@@ -232,7 +237,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.6.0
+  - uses: mddarmawan/bloodoas@v0.7.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
@@ -280,7 +285,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 53 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
+blood test           # 56 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
 blood build -o bloodoas
 bench/run.sh         # reproducible benchmark (downloads oasdiff/openapi-changes/Stripe spec)
 python3 bench/make_stats.py  # redraw docs/pictures/stats-{light,dark}.svg from bench/results.md
@@ -300,7 +305,7 @@ Project layout:
 | `format.blood` | Text and JSON output |
 | `cli.blood` | Argument parsing and `main` |
 | `wasm.blood` | String-in/string-out entry for a future WASM/npm build |
-| `fixtures/` | Petstore, Users, Accounts, Billing and Composed base/broken/clean specs used by tests and demos |
+| `fixtures/` | Petstore, Users, Accounts, Billing, Composed and Rename base/broken/clean specs used by tests and demos |
 | `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`) |
 | `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)) and generated stat graphics (`pictures/`) |
 
@@ -308,15 +313,16 @@ Project layout:
 
 - **More rules**: parameter location changed, response code variants, array item properties,
   `oneOf`/`anyOf` schema composition.
-- **Sharper matching**: normalize path templates (`/pets/{id}` vs `/pets/{petId}`), resolve
-  external `$ref`, compare bundled and unbundled specs as equal.
+- **Sharper matching**: resolve external `$ref`, compare bundled and unbundled specs as equal,
+  handle ambiguous template collisions when several revision paths share one shape.
 - **Workflow**: PR comment body from the Markdown report, configurable SARIF artifact path, VS
   Code/editor diagnostics.
 - **Distribution**: npm/WASM package and playground, Windows binary.
 
 Known limitations: `fix` emits YAML (valid for JSON inputs too) and does not preserve comments;
 external `$ref`s are left unresolved; `oneOf`/`anyOf` branches are not merged; enum rules ignore
-array and object values; path parameters are not covered by the parameter rules; SARIF locations
+array and object values; path parameters are not covered by the parameter rules; when several
+revision paths share one normalized template, the first in document order wins; SARIF locations
 are file-level (no line/column yet); `bless` matches `rule` + `subject` exactly, so pin the tool
 version when subjects change format.
 
