@@ -155,23 +155,24 @@ def build_svg(theme_name, small, big):
     parts.append(text(margin, 214, chart_title, 13, t["muted"], "600", spacing="0.3"))
 
     bars = [
-        ("bloodoas", bb["median"], t["accent"]),
-        ("openapi-changes", cb["median"], t["bar_other"]),
-        ("oasdiff", ob["median"], t["bar_third"]),
+        ("bloodoas", "BloodOAS", bb["median"], t["accent"]),
+        ("openapi-changes", "openapi-changes", cb["median"], t["bar_other"]),
+        ("oasdiff", "oasdiff", ob["median"], t["bar_third"]),
     ]
-    max_value = max(v for _, v, _ in bars)
+    max_value = max(v for _, _, v, _ in bars)
     bar_x = 186
     bar_max_w = 720
     bar_h = 20
     row_y = 230
     row_step = 34
     parts.append(f'<rect x="{bar_x}" y="{row_y}" width="{bar_max_w}" height="{3 * row_step - 8}" rx="6" fill="{t["track"]}" opacity="0.35"/>')
-    for i, (name, value, color) in enumerate(bars):
+    for i, (key, label, value, color) in enumerate(bars):
         y = row_y + i * row_step
-        parts.append(text(margin, y + 15, name, 14, t["text"] if name == "bloodoas" else t["muted"], "700" if name == "bloodoas" else "400"))
+        is_ours = key == "bloodoas"
+        parts.append(text(margin, y + 15, label, 14, t["text"] if is_ours else t["muted"], "700" if is_ours else "400"))
         w = max(6.0, bar_max_w * value / max_value)
         parts.append(f'<rect x="{bar_x}" y="{y + 2}" width="{w:.1f}" height="{bar_h}" rx="6" fill="{color}"/>')
-        parts.append(text(round(bar_x + w + 10, 1), y + 17, f"{ms(value)} ms", 13, t["text"], "700" if name == "bloodoas" else "400"))
+        parts.append(text(round(bar_x + w + 10, 1), y + 17, f"{ms(value)} ms", 13, t["text"], "700" if is_ours else "400"))
 
     parts.append("</svg>")
     return "\n".join(parts) + "\n"
