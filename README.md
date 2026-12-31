@@ -10,7 +10,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.9 ms and the 8.3 MB Stripe spec in 590 ms, uses 75.2 MB peak memory and ships as a 0.59 MB binary: 4.2x, 3.3x, 8.0x and 64x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.0 ms and the 8.3 MB Stripe spec in 722 ms, uses 75.2 MB peak memory and ships as a 0.84 MB binary: 3.4x, 2.1x, 8.0x and 45x better than oasdiff.">
   </picture>
 </p>
 
@@ -20,10 +20,10 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.3.0).** Five rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
-> a policy file, `bloodoas.bless.yaml` for accepted breaks with an expiry, text/JSON/SARIF/GitHub/
-> Markdown output, 41 tests, and a reproducible benchmark against `oasdiff` and `openapi-changes`.
-> See [Roadmap](#roadmap) for what is not here yet.
+> **Status: early (0.4.0).** Eight rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
+> specs from files or git refs, a policy file, `bloodoas.bless.yaml` for accepted breaks with an
+> expiry, text/JSON/SARIF/GitHub/Markdown output, 47 tests, and a reproducible benchmark against
+> `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what is not here yet.
 
 ## What bloodoas adds
 
@@ -45,10 +45,10 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | | **bloodoas** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
-| **Binary size** | **0.59 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **4.9 ms** | 20.5 ms | 36.1 ms |
-| **Stripe spec, 8.3 MB (median)** | **590 ms** | 1922 ms | 878 ms |
-| **Peak memory on Stripe** | **75.2 MB** | 599 MB | 626 MB |
+| **Binary size** | **0.84 MB** | 37.9 MB | 56.3 MB |
+| **Petstore fixture (median)** | **4.0 ms** | 13.5 ms | 29.2 ms |
+| **Stripe spec, 8.3 MB (median)** | 722 ms | 1508 ms | **689 ms** |
+| **Peak memory on Stripe** | **75.2 MB** | 599 MB | 628 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -68,14 +68,17 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | bloodoas | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **4.9 ms** | 20.5 ms | 36.1 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **590 ms** | 1922 ms | 878 ms |
-| Stripe, peak RSS | **75.2 MB** | 598.6 MB | 625.7 MB |
-| Binary size | **0.59 MB** | 37.88 MB | 56.34 MB |
+| Petstore fixture (1 KB, 4 operations), median | **4.0 ms** | 13.5 ms | 29.2 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | 722 ms | 1508 ms | **689 ms** |
+| Stripe, peak RSS | **75.2 MB** | 599.3 MB | 627.7 MB |
+| Binary size | **0.84 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
-analyzing the same two documents on one machine; reproduce it with `bench/run.sh`.
+analyzing the same two documents on one machine; reproduce it with `bench/run.sh`. Medians move
+between runs: on this machine the Stripe figure has ranged from 585 to 722 ms for bloodoas, 1508
+to 1959 ms for oasdiff and 689 to 878 ms for openapi-changes. On the run above openapi-changes
+edged out bloodoas on the large spec; bloodoas leads on the fixture, memory and binary size.
 
 ## Try it in 30 seconds
 
@@ -124,7 +127,9 @@ bloodoas bless <rule> --subject TEXT --reason TEXT --until YYYY-MM-DD [--file FI
 bloodoas bless --list [--file FILE]          list accepted breaking changes
 ```
 
-- Specs may be **YAML or JSON** (OpenAPI 3.x).
+- Specs may be **YAML or JSON** (OpenAPI 3.x), given as file paths or git refs:
+  `bloodoas check origin/main:openapi.yaml openapi.yaml`. A ref input is read with `git show`,
+  so CI can compare against the base branch without exporting a temporary file.
 - Exit codes: `0` clean / fixed, `1` breaking changes found, `2` usage or parse error.
 - Output formats:
   - `text` (default): human report for terminals and CI logs.
@@ -156,14 +161,19 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
 | `required-request-field-added` | error | A request body schema requires a property in the revision that was optional (or absent) in the base spec | Removes the property from the schema's `required` list, making it optional again |
 | `response-property-removed` | error | A property of a response body schema in the base spec is missing from the revision | Copies the property definition back into the response schema and restores `required` membership |
 | `property-type-changed` | error | A property present in both specs changed its `type` in a request or response body schema | Restores the base spec's `type` on the property schema |
+| `parameter-required-added` | error | A query, header or cookie parameter is required in the revision but was optional or absent in the base spec | Sets `required: false` on the parameter in the revision |
+| `request-property-removed` | error | A property of a request body schema in the base spec is missing from the revision | Copies the property definition back into the request schema and restores `required` membership |
+| `enum-values-removed` | error | An enum on a request or response property no longer allows one or more string values the base spec allowed | Adds the removed values back to the property's `enum` list, keeping values the revision added |
 
 Run `./bloodoas explain <rule-id>` for the full explanation and example.
 
 Schema rules resolve local `$ref` chains and look through array `items` (so `GET /pets` returning
-an array of `Pet` is checked like an object response). They inspect direct `properties` maps only:
-schemas composed with `allOf`/`oneOf`/`anyOf`, external refs and nested object properties are not
-checked yet. Matching is exact on path, lowercase method, media type and status code, which keeps
-false positives low.
+an array of `Pet` is checked like an object response). Parameter rules merge path-item and
+operation parameters, with the operation parameter winning when both define the same name and
+location. Property rules inspect direct `properties` maps only: schemas composed with
+`allOf`/`oneOf`/`anyOf`, external refs and nested object properties are not checked yet, and the
+enum rule reads string values only. Matching is exact on path, lowercase method, media type and
+status code, which keeps false positives low.
 
 ## Policy file
 
@@ -216,18 +226,20 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.3.0
+  - uses: mddarmawan/bloodoas@v0.4.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
   ```
 
-  The action prints the text report, appends a Markdown summary to the run page
-  (`$GITHUB_STEP_SUMMARY`), fails the job on breaking changes, and never uploads specs. For code
-  scanning, write `--format sarif` to a `.sarif` file and upload it with GitHub's
-  `upload-sarif` action; for inline PR annotations run `bloodoas check ... --format github`.
+  With `base` set to `origin/main:openapi.yaml`, bloodoas reads the base spec with `git show`,
+  so fetching the base ref is all the workflow needs. The action prints the text report, appends
+  a Markdown summary to the run page (`$GITHUB_STEP_SUMMARY`), fails the job on breaking changes,
+  and never uploads specs. For code scanning, write `--format sarif` to a `.sarif` file and
+  upload it with GitHub's `upload-sarif` action; for inline PR annotations run
+  `bloodoas check ... --format github`.
 
-- **Binary**: `blood build -o bloodoas` produces a self-contained executable (about 0.6 MB on
+- **Binary**: `blood build -o bloodoas` produces a self-contained executable (about 0.8 MB on
   macOS arm64). Tagging `v*` runs the [release workflow](.github/workflows/release.yml), which
   builds `bloodoas-linux-x64`, `bloodoas-linux-arm64` and `bloodoas-macos-arm64` and attaches them
   to the GitHub release the action downloads.
@@ -241,7 +253,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 41 tests: model round trips, pointers, rules, fixes, bless, formats, CLI on MemFs
+blood test           # 47 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
 blood build -o bloodoas
 bench/run.sh         # reproducible benchmark (downloads oasdiff/openapi-changes/Stripe spec)
 python3 bench/make_stats.py  # redraw docs/pictures/stats-{light,dark}.svg from bench/results.md
@@ -261,23 +273,23 @@ Project layout:
 | `format.blood` | Text and JSON output |
 | `cli.blood` | Argument parsing and `main` |
 | `wasm.blood` | String-in/string-out entry for a future WASM/npm build |
-| `fixtures/` | Petstore and Users base/broken/clean specs used by tests and demos |
+| `fixtures/` | Petstore, Users and Accounts base/broken/clean specs used by tests and demos |
 | `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`) |
 | `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)) and generated stat graphics (`pictures/`) |
 
 ## Roadmap
 
-- **More rules**: parameter required/removed, enum values removed, nullable changed, request
-  property removed, response code added variants, `allOf`/`oneOf` schema composition.
+- **More rules**: parameter removed or changed location, nullable changed, response code variants,
+  numeric enum values, `allOf`/`oneOf` schema composition.
 - **Sharper matching**: normalize path templates (`/pets/{id}` vs `/pets/{petId}`), resolve
-  external `$ref`, compare bundled and unbundled specs as equal; read the base spec straight from
-  git (`main:openapi.yaml`).
+  external `$ref`, compare bundled and unbundled specs as equal.
 - **Workflow**: PR comment body from the Markdown report, configurable SARIF artifact path, VS
   Code/editor diagnostics.
 - **Distribution**: npm/WASM package and playground, pre-commit hook, Windows binary.
 
 Known limitations: `fix` emits YAML (valid for JSON inputs too) and does not preserve comments;
-external `$ref`s are left unresolved; SARIF locations are file-level (no line/column yet);
+external `$ref`s are left unresolved; the enum rule reads string values only; path parameters are
+not covered by `parameter-required-added`; SARIF locations are file-level (no line/column yet);
 `bless` matches `rule` + `subject` exactly, so pin the tool version when subjects change format.
 
 ## License

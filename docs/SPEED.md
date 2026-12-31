@@ -14,7 +14,7 @@ them.
 
 | Tool | Version | Where it came from | Timed command |
 |---|---|---|---|
-| bloodoas | 0.3.0 | built from this checkout | `bloodoas check base rev` |
+| bloodoas | 0.4.0 | built from this checkout | `bloodoas check base rev` |
 | oasdiff | 1.46.0 | `oasdiff_1.46.0_darwin_all.tar.gz` GitHub release | `oasdiff breaking base rev` |
 | openapi-changes | 0.6.0 | `openapi-changes_0.6.0_darwin_arm64.tar.gz` GitHub release | `openapi-changes report base rev` |
 
@@ -41,10 +41,16 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
 
 ## Caveats
 
-- **Different rule sets.** `bloodoas` implements 5 rules and prints a text or JSON report;
+- **Different rule sets.** `bloodoas` implements 8 rules and prints a text or JSON report;
   `oasdiff breaking` implements a much larger rule catalogue; `openapi-changes report` emits a JSON
   report from its own engine. The table compares the cost of loading and analyzing the same two
   documents with each tool's natural command, not identical work.
+- **Numbers vary between runs.** Medians on this machine have ranged from 585 to 722 ms for
+  bloodoas, 1508 to 1959 ms for oasdiff and 689 to 878 ms for openapi-changes on the Stripe spec,
+  and from 4.0 to 4.9 ms for bloodoas on the Petstore fixture. On the run shown in the README,
+  openapi-changes was slightly faster than bloodoas on the Stripe spec (689 vs 722 ms). On an
+  earlier run with 5 rules, bloodoas was faster there (585 vs 871 ms). Rerun `bench/run.sh` to see
+  numbers for your machine and load.
 - **Exit codes differ by design.** `bloodoas check` exits 1 when breaking changes reach `fail_on`
   (default `error`). `oasdiff breaking` exits 0 unless `--fail-on` is passed; `openapi-changes
   report` exits 0. Timings measure analysis, not failure policy.
@@ -53,8 +59,7 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
 - **Only three tools.** `openapi-diff` (JVM) and `apibreak` (Node.js) are not included because they
   require a JVM or Node runtime to be installed. Their install footprint is the main difference;
   no time claim is made for them here.
-- **One machine, one session.** Numbers will vary with hardware and load. The ratios have been
-  stable across reruns on this machine.
+- **One machine, one session.** Ratios are not a claim about every workload or dataset.
 
 ## Reproduce
 
@@ -70,15 +75,15 @@ Raw output from the run shown in the README:
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.3.0 | 4.9 | 5.1 | 4.3 | 2.0 | 0.59 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 20.5 | 33.7 | 15.9 | 20.4 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 36.1 | 36.9 | 34.6 | 37.3 | 56.34 | 0 |
+| bloodoas | bloodoas 0.4.0 | 4.0 | 3.9 | 3.2 | 2.2 | 0.84 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 13.5 | 13.4 | 12.6 | 21.2 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 29.2 | 29.2 | 28.2 | 36.8 | 56.34 | 0 |
 
 ### Stripe OpenAPI 3 (8317513 bytes, 431 paths, one operation removed)
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.3.0 | 589.8 | 598.8 | 573.7 | 75.2 | 0.59 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 1921.5 | 1934.3 | 1875.9 | 598.6 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 878.0 | 902.1 | 837.6 | 625.7 | 56.34 | 0 |
+| bloodoas | bloodoas 0.4.0 | 722.1 | 722.5 | 719.2 | 75.2 | 0.84 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 1508.3 | 1513.9 | 1496.5 | 599.3 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 689.0 | 690.3 | 668.8 | 627.7 | 56.34 | 0 |
 ```
