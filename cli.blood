@@ -37,7 +37,7 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     if cmd == "bless" { return cmd_bless(args)? }
     if cmd == "-h" || cmd == "--help" || cmd == "help" { return print_usage()? }
     if cmd == "-V" || cmd == "--version" {
-        std.sys.Stdio.write_out("bloodoas 0.10.0\n")?
+        std.sys.Stdio.write_out("bloodoas 0.11.0\n")?
         return 0
     }
     fail CliError { message: "unknown command '$cmd' (run `bloodoas --help`)" }
@@ -45,7 +45,7 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
 
 priv fn usage_text() -> str {
     std.text.join([
-        "BloodOAS 0.10.0: catch breaking OpenAPI changes before your clients do.",
+        "BloodOAS 0.11.0: catch breaking OpenAPI changes before your clients do.",
         "",
         "Usage:",
         "  bloodoas check <base> <revision> [--fail-on error|warn|never] [--config FILE] [--bless FILE]",
