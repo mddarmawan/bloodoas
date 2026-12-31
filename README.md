@@ -1,8 +1,8 @@
-# bloodoas
+# BloodOAS
 
 **Find breaking OpenAPI changes, see why they break clients, and get a fixed spec.**
 
-`bloodoas` compares a base OpenAPI spec with a revision, reports changes that break existing
+BloodOAS compares a base OpenAPI spec with a revision, reports changes that break existing
 clients, and can write a backward-compatible revision for you. It is a single native binary
 written in [Blood](https://github.com/anomalyco/blood), reads YAML or JSON, and never uploads
 your specs anywhere.
@@ -10,7 +10,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.1 ms and the 8.3 MB Stripe spec in 400 ms, uses 68.1 MB peak memory and ships as a 0.88 MB binary: 3.1x, 3.7x, 7.8x and 43x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 3.5 ms and the 8.3 MB Stripe spec in 406 ms, uses 67.5 MB peak memory and ships as a 0.88 MB binary: 3.8x, 3.7x, 8.9x and 43x better than oasdiff.">
   </picture>
 </p>
 
@@ -20,18 +20,18 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.9.0).** Twelve rules, `check` / `explain` / `fix` / `bless` / `rules`
+> **Status: early (0.10.0).** Twelve rules, `check` / `explain` / `fix` / `bless` / `rules`
 > commands, specs from files or git refs, `allOf` schema composition, path template normalization,
 > a policy file, `bloodoas.bless.yaml` for accepted breaks with an expiry, text/JSON/SARIF/GitHub/
 > Markdown output, PR comments from the GitHub Action, 61 tests, and a reproducible benchmark
 > against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what is not here yet.
 
-## What bloodoas adds
+## What BloodOAS adds
 
 Mature tools already report breaking changes (`oasdiff`, `openapi-changes`, `openapi-diff`,
-`apibreak`). `bloodoas` covers the step after detection, and it is fast and tiny:
+`apibreak`). BloodOAS covers the step after detection, and it is fast and tiny:
 
-| Step | What `bloodoas` does |
+| Step | What BloodOAS does |
 |---|---|
 | **Detect** | Focused rules with zero-config defaults and a repo-local policy file |
 | **Explain** | `bloodoas explain <rule>` says what changed, why clients break and how to fix it, with an example |
@@ -43,13 +43,13 @@ Mature tools already report breaking changes (`oasdiff`, `openapi-changes`, `ope
 Numbers below come from [`bench/results.md`](bench/results.md) (macOS arm64) or from each
 project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md).
 
-| | **bloodoas** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
+| | **BloodOAS** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
 | **Binary size** | **0.88 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **4.1 ms** | 12.7 ms | 29.0 ms |
-| **Stripe spec, 8.3 MB (median)** | **400 ms** | 1471 ms | 680 ms |
-| **Peak memory on Stripe** | **68.1 MB** | 532 MB | 629 MB |
+| **Petstore fixture (median)** | **3.5 ms** | 13.2 ms | 29.8 ms |
+| **Stripe spec, 8.3 MB (median)** | **406 ms** | 1503 ms | 698 ms |
+| **Peak memory on Stripe** | **67.5 MB** | 599 MB | 629 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -57,7 +57,7 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | **License** | Apache-2.0 | Apache-2.0 | Apache-2.0 |
 
 The rule sets are not identical (5 focused rules here versus a much larger catalogue there); see
-the caveats in [docs/SPEED.md](docs/SPEED.md). After flagging a break, `bloodoas` explains why
+the caveats in [docs/SPEED.md](docs/SPEED.md). After flagging a break, BloodOAS explains why
 clients break and writes the fixed spec for you.
 
 ## Benchmark
@@ -67,18 +67,18 @@ warmups; peak RSS from `/usr/bin/time`. Raw output: [`bench/results.md`](bench/r
 method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md). The cards at the top are generated
 from the same results file by `python3 bench/make_stats.py`.
 
-| Spec pair | bloodoas | oasdiff 1.46.0 | openapi-changes 0.6.0 |
+| Spec pair | BloodOAS | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **4.1 ms** | 12.7 ms | 29.0 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **399.5 ms** | 1470.7 ms | 679.5 ms |
-| Stripe, peak RSS | **68.1 MB** | 531.5 MB | 629.1 MB |
+| Petstore fixture (1 KB, 4 operations), median | **3.5 ms** | 13.2 ms | 29.8 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **406.4 ms** | 1503.4 ms | 698.1 ms |
+| Stripe, peak RSS | **67.5 MB** | 599.0 MB | 628.8 MB |
 | Binary size | **0.88 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
 analyzing the same two documents on one machine; reproduce it with `bench/run.sh`. Medians move
-between runs: on this machine the Stripe figure has ranged from 388 to 886 ms for bloodoas, 1463
-to 1959 ms for oasdiff and 674 to 1014 ms for openapi-changes, and bloodoas has ranged from 3.4
+between runs: on this machine the Stripe figure has ranged from 388 to 886 ms for BloodOAS, 1463
+to 1959 ms for oasdiff and 674 to 1014 ms for openapi-changes, and BloodOAS has ranged from 3.4
 to 4.9 ms on the Petstore fixture. Builds before 0.5.0 scanned each operation's schemas once per
 rule; 0.5.0 consolidated that into one traversal, 0.6.0 added `allOf` merging, and 0.7.0 cached
 the schema checks per operation and built path matching tables once. Rerun the benchmark on your
@@ -243,13 +243,13 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.9.0
+  - uses: mddarmawan/bloodoas@v0.10.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
   ```
 
-  With `base` set to `origin/main:openapi.yaml`, bloodoas reads the base spec with `git show`,
+  With `base` set to `origin/main:openapi.yaml`, BloodOAS reads the base spec with `git show`,
   so fetching the base ref is all the workflow needs. The action prints the text report, appends
   a Markdown summary to the run page (`$GITHUB_STEP_SUMMARY`), posts the same Markdown as a pull
   request comment when the event is a `pull_request` (grant `pull-requests: write`, or set
@@ -275,7 +275,7 @@ repos:
   - repo: local
     hooks:
       - id: bloodoas
-        name: bloodoas OpenAPI compatibility
+        name: BloodOAS OpenAPI compatibility
         entry: bloodoas check origin/main:openapi.yaml openapi.yaml
         language: system
         pass_filenames: false
