@@ -23,6 +23,8 @@ jobs:
         run: blood test
       - name: Build
         run: blood build -o bloodoas
+      - name: Test npm package
+        run: cd npm && npm test
       - name: Dogfood
         run: |
           ./bloodoas check fixtures/base.yaml fixtures/base.yaml
