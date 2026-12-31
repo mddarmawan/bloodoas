@@ -34,16 +34,16 @@ your specs anywhere.
 curl -fsSL https://raw.githubusercontent.com/mddarmawan/bloodoas/main/install.sh | sh
 
 # npm (WASM build for Node.js and browsers: check, fix, explain, rules)
-npm install -g https://github.com/mddarmawan/bloodoas/releases/download/v0.11.0/bloodoas-0.11.0.tgz
-bloodoas check base.yaml openapi.yaml
-# once published to the npm registry: npx bloodoas check base.yaml openapi.yaml
+npx bloodoas check base.yaml openapi.yaml
 
 # Homebrew tap: macOS arm64, Linux x64 and arm64
 brew install mddarmawan/tap/bloodoas
 ```
 
-Release binaries and the npm tarball are attached to each [release](https://github.com/mddarmawan/bloodoas/releases/latest).
-Building from source takes one command: `blood build -o bloodoas`. The
+The npm package lives at [npmjs.com/package/bloodoas](https://www.npmjs.com/package/bloodoas). Release
+binaries and the npm tarball are attached to each
+[release](https://github.com/mddarmawan/bloodoas/releases/latest). Building from source takes one
+command: `blood build -o bloodoas`. The
 [demo repository](https://github.com/mddarmawan/bloodoas-demo) runs the GitHub Action next to
 `oasdiff` and `openapi-changes` on real pull requests.
 
