@@ -269,3 +269,27 @@ test "load_spec reads specs from git refs" {
         assert absent_msg == "io error"
     }
 }
+
+test "artifact uri flag overrides SARIF and GitHub locations" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        write_specs()?
+        let code = run_args(["check", "/base.yaml", "/rev.yaml", "--format", "sarif", "--artifact-uri", "api/openapi.yaml"])
+        assert code == 1
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("\"uri\":\"api/openapi.yaml\"")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code2 = run_args(["check", "/base.yaml", "/rev.yaml", "--format", "github", "--artifact-uri", "api/openapi.yaml"])
+        assert code2 == 1
+        let out2 = std.sys.Stdio.Capture.stdout_text()?
+        assert out2.starts_with("::error file=api/openapi.yaml,title=operation-removed::")
+    }
+}
+
+test "default_artifact_uri strips git ref prefixes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        assert default_artifact_uri("origin/main:api/openapi.yaml") == "api/openapi.yaml"
+        assert default_artifact_uri("HEAD:spec.json") == "spec.json"
+        write_specs()?
+        assert default_artifact_uri("/rev.yaml") == "/rev.yaml"
+    }
+}
