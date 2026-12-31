@@ -27,5 +27,7 @@ jobs:
         run: |
           ./bloodoas check fixtures/base.yaml fixtures/base.yaml
           ./bloodoas check HEAD:fixtures/base.yaml HEAD:fixtures/base.yaml
+          ./bloodoas fix fixtures/billing-base.yaml fixtures/billing-revision.yaml -o /tmp/billing-fixed.yaml
+          ./bloodoas check fixtures/billing-base.yaml /tmp/billing-fixed.yaml
           ./bloodoas fix fixtures/base.yaml fixtures/revision.yaml -o /tmp/fixed.yaml
           ./bloodoas check fixtures/base.yaml /tmp/fixed.yaml
