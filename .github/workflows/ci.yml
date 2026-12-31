@@ -31,5 +31,7 @@ jobs:
           ./bloodoas check fixtures/billing-base.yaml /tmp/billing-fixed.yaml
           ./bloodoas fix fixtures/composed-base.yaml fixtures/composed-revision.yaml -o /tmp/composed-fixed.yaml
           ./bloodoas check fixtures/composed-base.yaml /tmp/composed-fixed.yaml
+          ./bloodoas fix fixtures/rename-base.yaml fixtures/rename-revision.yaml -o /tmp/rename-fixed.yaml
+          ./bloodoas check fixtures/rename-base.yaml /tmp/rename-fixed.yaml
           ./bloodoas fix fixtures/base.yaml fixtures/revision.yaml -o /tmp/fixed.yaml
           ./bloodoas check fixtures/base.yaml /tmp/fixed.yaml
