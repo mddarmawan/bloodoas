@@ -93,7 +93,7 @@ def build_svg(theme_name, small, big):
     cb = big["rows"]["openapi-changes"]
 
     width = 1200
-    height = 356
+    height = 486
     parts = []
     parts.append(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
@@ -173,6 +173,32 @@ def build_svg(theme_name, small, big):
         w = max(6.0, bar_max_w * value / max_value)
         parts.append(f'<rect x="{bar_x}" y="{y + 2}" width="{w:.1f}" height="{bar_h}" rx="6" fill="{color}"/>')
         parts.append(text(round(bar_x + w + 10, 1), y + 17, f"{ms(value)} ms", 13, t["text"], "700" if is_ours else "400"))
+
+    parts.append(text(margin, 354, "Peak memory and binary size on the Stripe spec (lower is better)", 13, t["muted"], "600", spacing="0.3"))
+
+    def metric_group(x_label, x_bar, max_w, values):
+        rows = [
+            ("bloodoas", "BloodOAS", values[0], t["accent"]),
+            ("openapi-changes", "openapi-changes", values[1], t["bar_other"]),
+            ("oasdiff", "oasdiff", values[2], t["bar_third"]),
+        ]
+        top = 372
+        step = 30
+        h = 18
+        max_v = max(v for _, _, v, _ in rows)
+        out = []
+        for i, (key, label, value, color) in enumerate(rows):
+            y = top + i * step
+            ours = key == "bloodoas"
+            out.append(text(x_label, y + 14, label, 13, t["text"] if ours else t["muted"], "700" if ours else "400"))
+            w = max(6.0, max_w * value / max_v)
+            out.append(f'<rect x="{x_bar}" y="{y + 2}" width="{w:.1f}" height="{h}" rx="5" fill="{color}"/>')
+            label_text = f"{value:.2f} MB" if value < 1 else (f"{value:.0f} MB" if value >= 10 else f"{value:.1f} MB")
+            out.append(text(round(x_bar + w + 8, 1), y + 15, label_text, 12, t["text"], "700" if ours else "400"))
+        return "\n".join(out)
+
+    parts.append(metric_group(margin, 178, 300, [bb["rss"], cb["rss"], ob["rss"]]))
+    parts.append(metric_group(620, 742, 300, [bb["size"], cb["size"], ob["size"]]))
 
     parts.append("</svg>")
     return "\n".join(parts) + "\n"
