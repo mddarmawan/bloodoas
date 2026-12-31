@@ -52,7 +52,7 @@ assert.equal(fixed.length > 0, true);
 assert.equal(check(base, fixed).ok, true);
 
 const allRules = rules();
-assert.equal(allRules.length, 12);
+assert.equal(allRules.length, 13);
 assert.equal(allRules.some((r) => r.id === "nullable-changed"), true);
 
 const invalid = JSON.parse(checkJson("a: [", base));
@@ -93,7 +93,7 @@ assert.match(cleanRun.stdout, /No breaking changes found\./);
 
 const rulesRun = spawnSync(process.execPath, [bin, "rules", "--json"], { encoding: "utf8" });
 assert.equal(rulesRun.status, 0);
-assert.equal(JSON.parse(rulesRun.stdout).length, 12);
+assert.equal(JSON.parse(rulesRun.stdout).length, 13);
 
 const explainRun = spawnSync(process.execPath, [bin, "explain", "enum-values-removed"], { encoding: "utf8" });
 assert.equal(explainRun.status, 0);
