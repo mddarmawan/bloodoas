@@ -10,7 +10,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 3.4 ms and the 8.3 MB Stripe spec in 388 ms, uses 67.7 MB peak memory and ships as a 0.86 MB binary: 3.8x, 3.8x, 9.0x and 44x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.1 ms and the 8.3 MB Stripe spec in 400 ms, uses 68.1 MB peak memory and ships as a 0.88 MB binary: 3.1x, 3.7x, 7.8x and 43x better than oasdiff.">
   </picture>
 </p>
 
@@ -20,11 +20,11 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.8.0).** Ten rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
-> specs from files or git refs, `allOf` schema composition, path template normalization, a policy
-> file, `bloodoas.bless.yaml` for accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown
-> output, PR comments from the GitHub Action, 58 tests, and a reproducible benchmark against
-> `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what is not here yet.
+> **Status: early (0.9.0).** Twelve rules, `check` / `explain` / `fix` / `bless` / `rules`
+> commands, specs from files or git refs, `allOf` schema composition, path template normalization,
+> a policy file, `bloodoas.bless.yaml` for accepted breaks with an expiry, text/JSON/SARIF/GitHub/
+> Markdown output, PR comments from the GitHub Action, 61 tests, and a reproducible benchmark
+> against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what is not here yet.
 
 ## What bloodoas adds
 
@@ -46,10 +46,10 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | | **bloodoas** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
-| **Binary size** | **0.86 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **3.4 ms** | 13.0 ms | 28.9 ms |
-| **Stripe spec, 8.3 MB (median)** | **388 ms** | 1466 ms | 701 ms |
-| **Peak memory on Stripe** | **67.7 MB** | 610 MB | 628 MB |
+| **Binary size** | **0.88 MB** | 37.9 MB | 56.3 MB |
+| **Petstore fixture (median)** | **4.1 ms** | 12.7 ms | 29.0 ms |
+| **Stripe spec, 8.3 MB (median)** | **400 ms** | 1471 ms | 680 ms |
+| **Peak memory on Stripe** | **68.1 MB** | 532 MB | 629 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -69,10 +69,10 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | bloodoas | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **3.4 ms** | 13.0 ms | 28.9 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **387.5 ms** | 1466.0 ms | 700.8 ms |
-| Stripe, peak RSS | **67.7 MB** | 610.0 MB | 628.0 MB |
-| Binary size | **0.86 MB** | 37.88 MB | 56.34 MB |
+| Petstore fixture (1 KB, 4 operations), median | **4.1 ms** | 12.7 ms | 29.0 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **399.5 ms** | 1470.7 ms | 679.5 ms |
+| Stripe, peak RSS | **68.1 MB** | 531.5 MB | 629.1 MB |
+| Binary size | **0.88 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
@@ -172,6 +172,8 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
 | `enum-values-removed` | error | An enum on a request or response property no longer allows one or more scalar values the base spec allowed | Adds the removed values back to the property's `enum` list, keeping values the revision added |
 | `parameter-removed` | error | A query, header or cookie parameter from the base spec is missing from the operation in the revision | Copies the parameter from the base spec back into the operation's `parameters` list |
 | `nullable-changed` | error | A request or response property allowed `null` in the base spec and no longer allows it in the revision | Restores nullability: `nullable: true` for OpenAPI 3.0 schemas, or the original type list for OpenAPI 3.1 schemas |
+| `parameter-location-changed` | error | A request parameter keeps its name but moves to another location, such as query to header | Copies the base spec parameter back at its original location and leaves the new one in place |
+| `request-body-required-added` | error | An operation's request body is required in the revision although the base spec marked it optional or had none | Sets `required: false` on the request body in the revision |
 
 Run `./bloodoas explain <rule-id>` for the full explanation and example.
 
@@ -179,7 +181,9 @@ Schema rules resolve local `$ref` chains and look through array `items` (so `GET
 an array of `Pet` is checked like an object response). Object schemas built with `allOf` are
 merged, including `$ref` branches and nested `allOf`, so properties and `required` entries from
 every branch are checked together. Parameter rules merge path-item and operation parameters, with
-the operation parameter winning when both define the same name and location. Paths pair exactly
+the operation parameter winning when both define the same name and location. A parameter that
+keeps its name but changes location is reported once as `parameter-location-changed` instead of a
+removal plus a new required parameter. Paths pair exactly
 first, then by template: `/pets/{id}` and `/pets/{petId}` are the same operation, so renaming a
 path parameter is not reported as a removed operation. Findings use the revision path, and fixes
 write into the revision path. Enum rules compare string, integer and boolean values. Nullability
@@ -239,7 +243,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.8.0
+  - uses: mddarmawan/bloodoas@v0.9.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
@@ -288,7 +292,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 58 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
+blood test           # 61 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
 blood build -o bloodoas
 bench/run.sh         # reproducible benchmark (downloads oasdiff/openapi-changes/Stripe spec)
 python3 bench/make_stats.py  # redraw docs/pictures/stats-{light,dark}.svg from bench/results.md
@@ -308,14 +312,14 @@ Project layout:
 | `format.blood` | Text and JSON output |
 | `cli.blood` | Argument parsing and `main` |
 | `wasm.blood` | String-in/string-out entry for a future WASM/npm build |
-| `fixtures/` | Petstore, Users, Accounts, Billing, Composed and Rename base/broken/clean specs used by tests and demos |
+| `fixtures/` | Petstore, Users, Accounts, Billing, Composed, Rename and Shipping base/broken/clean specs used by tests and demos |
 | `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`) |
 | `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)) and generated stat graphics (`pictures/`) |
 
 ## Roadmap
 
-- **More rules**: parameter location changed, response code variants, array item properties,
-  `oneOf`/`anyOf` schema composition.
+- **More rules**: response code variants, array item properties, `oneOf`/`anyOf` schema
+  composition.
 - **Sharper matching**: resolve external `$ref`, compare bundled and unbundled specs as equal,
   handle ambiguous template collisions when several revision paths share one shape.
 - **Workflow**: VS Code and editor diagnostics.
