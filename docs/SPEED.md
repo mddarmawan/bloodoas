@@ -14,7 +14,7 @@ them.
 
 | Tool | Version | Where it came from | Timed command |
 |---|---|---|---|
-| bloodoas | 0.11.0 | built from this checkout | `bloodoas check base rev` |
+| bloodoas | 0.12.0 | built from this checkout | `bloodoas check base rev` |
 | oasdiff | 1.46.0 | `oasdiff_1.46.0_darwin_all.tar.gz` GitHub release | `oasdiff breaking base rev` |
 | openapi-changes | 0.6.0 | `openapi-changes_0.6.0_darwin_arm64.tar.gz` GitHub release | `openapi-changes report base rev` |
 
@@ -46,14 +46,16 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
   report from its own engine. The table compares the cost of loading and analyzing the same two
   documents with each tool's natural command, not identical work.
 - **Numbers vary between runs.** Medians on this machine have ranged from 388 to 886 ms for
-  BloodOAS, 1463 to 1959 ms for oasdiff and 674 to 1014 ms for openapi-changes on the Stripe spec,
-  and from 3.4 to 4.9 ms for BloodOAS on the Petstore fixture. One 0.4.0 run had openapi-changes
+  BloodOAS, 1463 to 2220 ms for oasdiff and 674 to 1056 ms for openapi-changes on the Stripe spec,
+  and from 3.4 to 6.0 ms for BloodOAS on the Petstore fixture. One 0.4.0 run had openapi-changes
   slightly ahead of BloodOAS on the Stripe spec (689 vs 722 ms). The 0.5.0 build added two rules
   and still got faster there because all schema checks now share one traversal of the operation
   list. The 0.6.0 build added `allOf` merging, 0.7.0 added path template matching plus caching of
   schema checks per operation, 0.8.0 changed only output handling, 0.9.0 added two rules, 0.10.0
-  was a display-name and version rollover, and 0.11.0 adds only the WebAssembly exports for the
-  npm package. Rerun `bench/run.sh` to see numbers for your machine and load.
+  was a display-name and version rollover, 0.11.0 added the WebAssembly exports for the npm
+  package, and 0.12.0 adds `media-type-removed` and the playground. The 0.12.0 run was noisier
+  than earlier ones on the same machine. Rerun `bench/run.sh` to see numbers for your machine and
+  load.
 - **Exit codes differ by design.** `bloodoas check` exits 1 when breaking changes reach `fail_on`
   (default `error`). `oasdiff breaking` exits 0 unless `--fail-on` is passed; `openapi-changes
   report` exits 0. Timings measure analysis, not failure policy.
@@ -78,15 +80,15 @@ Raw output from the run shown in the README:
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.11.0 | 3.5 | 3.8 | 3.1 | 2.2 | 0.86 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 13.0 | 13.1 | 12.2 | 22.0 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 29.5 | 29.6 | 27.9 | 36.9 | 56.34 | 0 |
+| bloodoas | bloodoas 0.12.0 | 6.0 | 5.9 | 4.2 | 2.2 | 0.88 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 18.5 | 19.0 | 14.3 | 21.6 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 38.1 | 37.9 | 35.5 | 36.7 | 56.34 | 0 |
 
 ### Stripe OpenAPI 3 (8317513 bytes, 431 paths, one operation removed)
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.11.0 | 405.5 | 405.8 | 401.3 | 67.7 | 0.86 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 1507.5 | 1513.7 | 1481.6 | 611.1 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 687.8 | 688.1 | 666.4 | 629.4 | 56.34 | 0 |
+| bloodoas | bloodoas 0.12.0 | 628.7 | 670.4 | 551.3 | 68.4 | 0.88 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 2220.1 | 2230.2 | 1993.2 | 670.5 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 1056.2 | 1052.0 | 985.6 | 628.0 | 56.34 | 0 |
 ```
