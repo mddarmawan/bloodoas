@@ -10,6 +10,14 @@ npx bloodoas explain operation-removed
 npx bloodoas fix base.yaml openapi.yaml -o fixed.yaml
 ```
 
+Until the package is published to the npm registry, install the tarball attached to the
+[release](https://github.com/mddarmawan/bloodoas/releases/latest):
+
+```sh
+npm install -g https://github.com/mddarmawan/bloodoas/releases/download/v0.11.0/bloodoas-0.11.0.tgz
+bloodoas check base.yaml openapi.yaml
+```
+
 ## CLI
 
 ```text

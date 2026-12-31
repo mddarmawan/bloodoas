@@ -34,7 +34,9 @@ your specs anywhere.
 curl -fsSL https://raw.githubusercontent.com/mddarmawan/bloodoas/main/install.sh | sh
 
 # npm (WASM build for Node.js and browsers: check, fix, explain, rules)
-npx bloodoas check base.yaml openapi.yaml
+npm install -g https://github.com/mddarmawan/bloodoas/releases/download/v0.11.0/bloodoas-0.11.0.tgz
+bloodoas check base.yaml openapi.yaml
+# once published to the npm registry: npx bloodoas check base.yaml openapi.yaml
 
 # Homebrew tap: macOS arm64, Linux x64 and arm64
 brew install mddarmawan/tap/bloodoas
