@@ -41,3 +41,62 @@ pub fn fix_yaml(base_text: str, new_text: str) -> str {
     let result = fix_specs(old, new)
     yaml_emit(result.fixed)
 }
+
+priv fn copy_out(text: str, mut out: [u8]) -> i32 {
+    let bs = std.bytes.of_str(text)
+    let need = bs.len()
+    if need > out.len() {
+        return -need.to_i32()
+    }
+    for i in 0..need {
+        out[i] = bs[i]
+    }
+    need.to_i32()
+}
+
+priv fn decode_utf8(bytes: [u8]) -> Option<str> {
+    let res = try { std.text.from_utf8_slice(bytes)? }
+    match res {
+        .Ok(s) => .Some(s),
+        .Err(_) => .None,
+    }
+}
+
+/// JS/wasm export: write the check report JSON into `out`. Returns the bytes written, or a
+/// negative value whose absolute value is the required output size when `out` is too small.
+@export("bloodoas_check_json")
+pub fn bloodoas_check_json(base: [u8], revision: [u8], mut out: [u8]) -> i32 {
+    let base_opt = decode_utf8(base)
+    if base_opt is .None {
+        return copy_out("{\"ok\":false,\"error\":\"base spec is not valid UTF-8\"}", mut out)
+    }
+    let rev_opt = decode_utf8(revision)
+    if rev_opt is .None {
+        return copy_out("{\"ok\":false,\"error\":\"revision spec is not valid UTF-8\"}", mut out)
+    }
+    let report = check_json(base_opt ?? "", rev_opt ?? "")
+    copy_out(report, mut out)
+}
+
+/// JS/wasm export: write the fixed revision YAML into `out`. Same return protocol as
+/// `bloodoas_check_json`.
+@export("bloodoas_fix_yaml")
+pub fn bloodoas_fix_yaml(base: [u8], revision: [u8], mut out: [u8]) -> i32 {
+    let base_opt = decode_utf8(base)
+    if base_opt is .None {
+        return copy_out("", mut out)
+    }
+    let rev_opt = decode_utf8(revision)
+    if rev_opt is .None {
+        return copy_out("", mut out)
+    }
+    let fixed = fix_yaml(base_opt ?? "", rev_opt ?? "")
+    copy_out(fixed, mut out)
+}
+
+/// JS/wasm export: write the rules catalogue JSON into `out`. Same return protocol as
+/// `bloodoas_check_json`.
+@export("bloodoas_rules_json")
+pub fn bloodoas_rules_json(mut out: [u8]) -> i32 {
+    copy_out(rules_json(), mut out)
+}

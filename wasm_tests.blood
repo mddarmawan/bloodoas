@@ -40,3 +40,33 @@ test "wasm entry check_json reports and fix_yaml repairs" {
     assert map_get(doc3, "error") is .Some(.Str { .. })
     assert fix_yaml("a: [", base) == ""
 }
+
+test "wasm exports copy results into caller buffers" {
+    let base = "openapi: 3.0.3\ninfo:\n  title: Demo\n  version: 1.0.0\npaths:\n  /pets:\n    get:\n      responses:\n        '200':\n          description: ok\n    post:\n      responses:\n        '201':\n          description: created\n"
+    let rev = "openapi: 3.0.3\ninfo:\n  title: Demo\n  version: 1.1.0\npaths:\n  /pets:\n    get:\n      responses:\n        '200':\n          description: ok\n"
+    let base_bytes = std.bytes.of_str(base)
+    let rev_bytes = std.bytes.of_str(rev)
+    let out = Vec.filled(8192, 0u8)
+    let n = bloodoas_check_json(base_bytes.view_of(), rev_bytes.view_of(), mut out.slice_mut(0, 8192))
+    assert n > 0
+    let report = std.text.from_utf8_slice(out.view_of()[0..n.to_u64()])?
+    let doc = parse_document(report)?
+    assert map_get(doc, "ok") == .Some(.Bool { b: false })
+
+    let small = Vec.filled(8, 0u8)
+    let need = bloodoas_check_json(base_bytes.view_of(), rev_bytes.view_of(), mut small.slice_mut(0, 8))
+    assert need < 0
+    assert (-need.to_i64()).to_u64() > 8
+
+    let fixed_buf = Vec.filled(8192, 0u8)
+    let fz = bloodoas_fix_yaml(base_bytes.view_of(), rev_bytes.view_of(), mut fixed_buf.slice_mut(0, 8192))
+    assert fz > 0
+    let fixed_text = std.text.from_utf8_slice(fixed_buf.view_of()[0..fz.to_u64()])?
+    assert fixed_text.contains("post:")
+
+    let rules_buf = Vec.filled(65536, 0u8)
+    let rn = bloodoas_rules_json(mut rules_buf.slice_mut(0, 65536))
+    assert rn > 0
+    let rules_text = std.text.from_utf8_slice(rules_buf.view_of()[0..rn.to_u64()])?
+    assert rules_text.contains("operation-removed")
+}
