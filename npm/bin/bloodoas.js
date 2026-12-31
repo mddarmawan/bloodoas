@@ -14,8 +14,7 @@ const USAGE = [
   "  bloodoas --version | --help",
   "",
   "This npm build runs the same core as the native binary in WebAssembly.",
-  "Git ref inputs, policy and bless files, SARIF and GitHub annotations live in the native binary:",
-  "https://github.com/mddarmawan/bloodoas#install",
+  "Git ref inputs, policy and bless files, SARIF and GitHub annotations live in the native binary.",
 ].join("\n");
 
 class CliError extends Error {}

@@ -1,6 +1,6 @@
 {
   "name": "bloodoas",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "BloodOAS: catch breaking OpenAPI changes, explain them, and get a fixed spec. WebAssembly build for Node.js and browsers.",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,10 +9,14 @@
   },
   "exports": {
     ".": {
+      "types": "./lib/index.d.ts",
       "browser": "./lib/browser.js",
       "default": "./lib/index.js"
     },
-    "./browser": "./lib/browser.js"
+    "./browser": {
+      "types": "./lib/browser.d.ts",
+      "default": "./lib/browser.js"
+    }
   },
   "files": [
     "bin",
@@ -45,5 +49,8 @@
   "homepage": "https://github.com/mddarmawan/bloodoas",
   "bugs": {
     "url": "https://github.com/mddarmawan/bloodoas/issues"
-  }
+  },
+  "author": "Dandi Darmawan",
+  "sideEffects": false,
+  "types": "./lib/index.d.ts"
 }

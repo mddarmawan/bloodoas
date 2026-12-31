@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, checkJson, fix, rules, version } from "../lib/index.js";
+import { check, checkJson, fix, rules, version, fromBytes } from "../lib/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -102,5 +102,10 @@ assert.match(explainRun.stdout, /Enum values removed/);
 const versionRun = spawnSync(process.execPath, [bin, "--version"], { encoding: "utf8" });
 assert.equal(versionRun.status, 0);
 assert.equal(versionRun.stdout.trim(), `bloodoas ${version}`);
+
+const wasmBytes = readFileSync(new URL("../dist/bloodoas.wasm", import.meta.url));
+const fromBytesApi = await fromBytes(wasmBytes);
+assert.equal(fromBytesApi.check(base, revision).findings.length, 2);
+assert.equal(fromBytesApi.rules().length, 13);
 
 console.log("ok: wasm API and CLI smoke tests passed");
