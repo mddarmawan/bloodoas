@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 5
+    assert all.len() == 8
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -163,5 +163,91 @@ test "policy can disable schema rules" {
         let new = parse_document(fixture("fixtures/users-revision.yaml")?)?
         let policy = parse_policy("rules:\n  required-request-field-added: off\n  response-property-removed: off\n  property-type-changed: off\n")?
         assert check_with_policy(old, new, policy).len() == 0
+    }
+}
+
+test "accounts revision trips parameter, request property and enum rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/accounts-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/accounts-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 6
+
+        assert findings[0].rule == "parameter-required-added"
+        assert findings[0].subject == "GET /accounts parameter 'limit' (query) is now required"
+        assert findings[0].field == "limit"
+        assert findings[0].pointer == "/paths/~1accounts/get/parameters/0"
+        assert findings[1].rule == "parameter-required-added"
+        assert findings[1].subject == "GET /accounts parameter 'X-Tenant' (header) is now required"
+        assert findings[1].pointer == "/paths/~1accounts/get/parameters/1"
+
+        assert findings[2].rule == "request-property-removed"
+        assert findings[2].subject == "POST /accounts request property 'display_name' removed"
+        assert findings[2].field == "display_name"
+
+        assert findings[3].rule == "enum-values-removed"
+        assert findings[3].subject == "GET /accounts response 200 property 'status' enum removed values: archived"
+        assert findings[3].response_code == "200"
+        assert findings[4].rule == "enum-values-removed"
+        assert findings[4].subject == "POST /accounts request property 'role' enum removed values: admin"
+        assert findings[4].response_code == ""
+        assert findings[5].rule == "enum-values-removed"
+        assert findings[5].subject == "POST /accounts response 201 property 'status' enum removed values: archived"
+        assert findings[5].response_code == "201"
+    }
+}
+
+test "fix repairs parameter, request property and enum rules and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/accounts-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/accounts-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 6
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let limit = pointer_get(reparsed, "/paths/~1accounts/get/parameters/0/required") ?? .Null
+        assert limit == .Bool { b: false }
+        let tenant = pointer_get(reparsed, "/paths/~1accounts/get/parameters/1/required") ?? .Null
+        assert tenant == .Bool { b: false }
+
+        let request_schema = pointer_get(reparsed, "/paths/~1accounts/post/requestBody/content/application~1json/schema") ?? .Null
+        let request_props = map_get(request_schema, "properties") ?? .Null
+        assert map_has(request_props, "display_name")
+        let role = map_get(request_props, "role") ?? .Null
+        let role_enum = string_list(map_get(role, "enum") ?? .Null)
+        assert role_enum.len() == 4
+        assert string_list_has(role_enum, "admin")
+        assert string_list_has(role_enum, "guest")
+
+        let status = pointer_get(reparsed, "/paths/~1accounts/get/responses/200/content/application~1json/schema/properties/status") ?? .Null
+        let status_enum = string_list(map_get(status, "enum") ?? .Null)
+        assert status_enum.len() == 3
+        assert string_list_has(status_enum, "archived")
+    }
+}
+
+test "policy can disable the newer rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/accounts-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/accounts-revision.yaml")?)?
+        let policy = parse_policy("rules:\n  parameter-required-added: off\n  request-property-removed: off\n  enum-values-removed: warning\n")?
+        let findings = check_with_policy(old, new, policy)
+        assert findings.len() == 3
+        assert findings[0].severity == .Warning
+        assert !reports_breaking(findings, .Error)
+        assert reports_breaking(findings, .Warning)
+    }
+}
+
+test "account specs with identical content produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/accounts-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/accounts-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+        let fixed = fix_specs(old, new)
+        assert fixed.applied.len() == 0
     }
 }

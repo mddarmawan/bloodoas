@@ -26,6 +26,9 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     check_required_request_field_added(old, new, mut findings)
     check_response_property_removed(old, new, mut findings)
     check_property_type_changed(old, new, mut findings)
+    check_parameter_required_added(old, new, mut findings)
+    check_request_property_removed(old, new, mut findings)
+    check_enum_values_removed(old, new, mut findings)
     findings
 }
 
@@ -347,6 +350,30 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 subject: f.subject.clone(),
                 action: "restored the property type from the base spec",
             })
+        } else if f.rule == "parameter-required-added" {
+            let next = fix_parameter_required_added(move fixed, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "made the parameter optional again",
+            })
+        } else if f.rule == "request-property-removed" {
+            let next = fix_response_property_removed(old, move fixed, f.old_pointer, f.pointer, f.field)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the request property from the base spec",
+            })
+        } else if f.rule == "enum-values-removed" {
+            let next = fix_enum_values_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored removed enum values from the base spec",
+            })
         }
     }
     FixResult { fixed, applied }
@@ -455,5 +482,167 @@ priv fn fix_property_type_changed(old: Value, move cur: Value, old_ptr: str, new
     if new_node_opt is .None { return cur }
     let new_node = new_node_opt ?? .Null
     let new_node2 = map_set(new_node, "type", .Str { s: old_type })
+    pointer_set(cur, new_ptr, new_node2)
+}
+
+priv fn check_parameter_required_added(old: Value, new: Value, mut findings: Vec<Finding>) {
+    for op in common_operations(old, new) {
+        let old_params = collect_parameters(old, op.path, op.method)
+        let new_params = collect_parameters(new, op.path, op.method)
+        for np in new_params {
+            if np.location == "path" || !np.required { continue }
+            let old_p = find_param(old_params, np.name, np.location)
+            let was_optional = match old_p {
+                .Some(prev) => !prev.required,
+                .None => true,
+            }
+            if !was_optional { continue }
+            let verb = method_upper(op.method)
+            let subject = "$verb ${op.path} parameter '${np.name}' (${np.location}) is now required"
+            findings.push(Finding {
+                rule: "parameter-required-added",
+                severity: .Error,
+                path: op.path.clone(),
+                method: op.method.clone(),
+                response_code: "",
+                field: np.name.clone(),
+                pointer: np.pointer.clone(),
+                old_pointer: "",
+                subject,
+                message: "Parameter '${np.name}' (${np.location}) on $verb ${op.path} is required now but optional or absent before; existing clients do not send it. Run `bloodoas fix` to make it optional again.",
+            })
+        }
+    }
+}
+
+priv fn check_request_property_removed(old: Value, new: Value, mut findings: Vec<Finding>) {
+    for op in common_operations(old, new) {
+        let old_uses = collect_schemas(old, op.path, op.method)
+        let new_uses = collect_schemas(new, op.path, op.method)
+        for ou in old_uses {
+            if ou.response_code != "" { continue }
+            let found = find_use(new_uses, ou.media, "")
+            if found is .Some(nu) {
+                let old_schema = pointer_get(old, ou.pointer) ?? .Null
+                let new_schema = pointer_get(new, nu.pointer) ?? .Null
+                let old_props = map_get(old_schema, "properties") ?? .Null
+                let new_props = map_get(new_schema, "properties") ?? .Null
+                if old_props is .Map { entries } {
+                    if new_props is .Map { .. } {
+                        for pe in entries {
+                            if map_has(new_props, pe.key) { continue }
+                            let verb = method_upper(op.method)
+                            let subject = "$verb ${op.path} request property '${pe.key}' removed"
+                            findings.push(Finding {
+                                rule: "request-property-removed",
+                                severity: .Error,
+                                path: op.path.clone(),
+                                method: op.method.clone(),
+                                response_code: "",
+                                field: pe.key.clone(),
+                                pointer: nu.pointer.clone(),
+                                old_pointer: ou.pointer.clone(),
+                                subject,
+                                message: "Request property '${pe.key}' of $verb ${op.path} was removed; clients that still send it may be rejected or lose data. Run `bloodoas fix` to restore it.",
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn check_enum_values_removed(old: Value, new: Value, mut findings: Vec<Finding>) {
+    for op in common_operations(old, new) {
+        let old_uses = collect_schemas(old, op.path, op.method)
+        let new_uses = collect_schemas(new, op.path, op.method)
+        for ou in old_uses {
+            let found = find_use(new_uses, ou.media, ou.response_code)
+            if found is .Some(nu) {
+                check_enum_pair(old, new, op, ou, nu, mut findings)
+            }
+        }
+    }
+}
+
+priv fn check_enum_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    mut findings: Vec<Finding>,
+) {
+    let old_schema = pointer_get(old, ou.pointer) ?? .Null
+    let new_schema = pointer_get(new, nu.pointer) ?? .Null
+    let old_props = map_get(old_schema, "properties") ?? .Null
+    let new_props = map_get(new_schema, "properties") ?? .Null
+    if old_props is .Map { entries } {
+        if new_props is .Map { .. } {
+            for pe in entries {
+                if !map_has(new_props, pe.key) { continue }
+                let old_raw = "${ou.pointer}/properties/${pointer_escape(pe.key)}"
+                let new_raw = "${nu.pointer}/properties/${pointer_escape(pe.key)}"
+                let old_ptr = resolve_pointer(old, old_raw) ?? old_raw.clone()
+                let new_ptr = resolve_pointer(new, new_raw) ?? new_raw.clone()
+                let old_node = pointer_get(old, old_ptr) ?? .Null
+                let new_node = pointer_get(new, new_ptr) ?? .Null
+                let old_enum = string_list(map_get(old_node, "enum") ?? .Null)
+                let new_enum = string_list(map_get(new_node, "enum") ?? .Null)
+                if old_enum.len() == 0 || new_enum.len() == 0 { continue }
+                let missing: Vec<str> = []
+                for v in old_enum {
+                    if !string_list_has(new_enum, v) { missing.push(v.clone()) }
+                }
+                if missing.len() == 0 { continue }
+                let verb = method_upper(op.method)
+                let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
+                let missing_text = std.text.join(missing, ", ")
+                let subject = "$verb ${op.path} $where_text property '${pe.key}' enum removed values: $missing_text"
+                findings.push(Finding {
+                    rule: "enum-values-removed",
+                    severity: .Error,
+                    path: op.path.clone(),
+                    method: op.method.clone(),
+                    response_code: ou.response_code.clone(),
+                    field: pe.key.clone(),
+                    pointer: new_ptr.clone(),
+                    old_pointer: old_ptr.clone(),
+                    subject,
+                    message: "Enum on property '${pe.key}' of $verb ${op.path} ($where_text) no longer allows: $missing_text; clients that send or handle those values break. Run `bloodoas fix` to restore them.",
+                })
+            }
+        }
+    }
+}
+
+priv fn fix_parameter_required_added(move cur: Value, pointer: str) -> Value {
+    let opt = pointer_get(cur, pointer)
+    if opt is .None { return cur }
+    let param = opt ?? .Null
+    let updated = map_set(param, "required", .Bool { b: false })
+    pointer_set(cur, pointer, updated)
+}
+
+priv fn fix_enum_values_removed(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
+    let old_node = pointer_get(old, old_ptr) ?? .Null
+    let old_enum = string_list(map_get(old_node, "enum") ?? .Null)
+    let new_opt = pointer_get(cur, new_ptr)
+    if new_opt is .None { return cur }
+    let new_node = new_opt ?? .Null
+    let new_enum = string_list(map_get(new_node, "enum") ?? .Null)
+    let missing: Vec<str> = []
+    for v in old_enum {
+        if !string_list_has(new_enum, v) { missing.push(v.clone()) }
+    }
+    let merged: Vec<Value> = []
+    for v in new_enum {
+        merged.push(.Str { s: v.clone() })
+    }
+    for v in missing {
+        merged.push(.Str { s: v.clone() })
+    }
+    let new_node2 = map_set(new_node, "enum", .Seq { items: merged })
     pointer_set(cur, new_ptr, new_node2)
 }

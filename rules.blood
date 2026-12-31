@@ -82,6 +82,9 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_required_request_field_added(),
         rule_response_property_removed(),
         rule_property_type_changed(),
+        rule_parameter_required_added(),
+        rule_request_property_removed(),
+        rule_enum_values_removed(),
     ]
 }
 
@@ -234,5 +237,91 @@ priv fn rule_response_removed() -> RuleInfo {
         why: "Clients branch on status codes and decode their bodies. Dropping a documented response changes the contract: generated clients lose the typed error body and callers stop expecting that outcome.",
         fix: "`bloodoas fix` copies the removed response from the base spec back into the operation's `responses` map.",
         example: example_response_removed(),
+    }
+}
+
+priv fn example_parameter_required_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameters:",
+        "    - name: limit",
+        "      in: query",
+        "      required: false",
+        "revision:",
+        "  parameters:",
+        "    - name: limit",
+        "      in: query",
+        "      required: true",
+        "    - name: X-Tenant",
+        "      in: header",
+        "      required: true",
+        "",
+        "result: GET /accounts parameter 'limit' (query) is now required (breaking).",
+    ], "\n")
+}
+
+priv fn example_request_property_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  requestBody:",
+        "    content:",
+        "      application/json:",
+        "        schema:",
+        "          type: object",
+        "          properties:",
+        "            email: { type: string }",
+        "            display_name: { type: string }",
+        "revision:",
+        "  properties:",
+        "    email: { type: string }",
+        "",
+        "result: request property 'display_name' was removed (breaking).",
+    ], "\n")
+}
+
+priv fn example_enum_values_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  property role: { type: string, enum: [admin, member, viewer] }",
+        "revision:",
+        "  property role: { type: string, enum: [member, viewer, guest] }",
+        "",
+        "result: enum on property 'role' removed values: admin (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_required_added() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-required-added",
+        title: "Required parameter added",
+        severity: .Error,
+        what: "A request parameter (query, header or cookie) is required in the revision but was optional or absent in the base spec.",
+        why: "Clients built against the base spec do not send the parameter, so their requests now fail validation. A new required parameter breaks existing callers the same way as one that changed from optional to required.",
+        fix: "`bloodoas fix` sets `required: false` on the parameter in the revision, which keeps the contract compatible with existing clients.",
+        example: example_parameter_required_added(),
+    }
+}
+
+priv fn rule_request_property_removed() -> RuleInfo {
+    RuleInfo {
+        id: "request-property-removed",
+        title: "Request property removed",
+        severity: .Error,
+        what: "A property documented on a request body schema in the base spec is missing from the revision.",
+        why: "Clients still send the property. Servers that reject unknown fields return a validation error, and servers that accept it may drop data the client meant to send.",
+        fix: "`bloodoas fix` copies the removed property definition back into the request schema and restores `required` membership when the base schema required it.",
+        example: example_request_property_removed(),
+    }
+}
+
+priv fn rule_enum_values_removed() -> RuleInfo {
+    RuleInfo {
+        id: "enum-values-removed",
+        title: "Enum values removed",
+        severity: .Error,
+        what: "An enum on a request or response body property no longer allows one or more string values that the base spec allowed.",
+        why: "Clients that send a removed value now get a validation error, and clients that expect to receive it no longer handle a documented outcome.",
+        fix: "`bloodoas fix` adds the removed values back to the property's `enum` list while keeping any values the revision added.",
+        example: example_enum_values_removed(),
     }
 }

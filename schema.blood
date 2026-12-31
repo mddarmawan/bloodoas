@@ -134,3 +134,83 @@ priv fn type_is(v: Value, want: str) -> bool {
         _ => false,
     }
 }
+
+@derive(Eq, Show)
+pub struct ParamUse {
+    pub pointer: str,
+    pub name: str,
+    pub location: str,
+    pub required: bool,
+}
+
+/// Parameters visible to an operation: path-item level merged with operation level, where an
+/// operation parameter overrides a path-item parameter with the same name and location.
+pub fn collect_parameters(spec: Value, path: str, method: str) -> Vec<ParamUse> {
+    let raw: Vec<ParamUse> = []
+    let path_item_ptr = "/paths/${pointer_escape(path)}"
+    add_parameters_from(spec, "$path_item_ptr/parameters", mut raw)
+    let op_ptr = operation_pointer(path, method)
+    add_parameters_from(spec, "$op_ptr/parameters", mut raw)
+    let out: Vec<ParamUse> = []
+    for i in 0..raw.len() {
+        let p = raw[i].clone()
+        if !has_later_param(raw, i, p.name, p.location) {
+            out.push(p)
+        }
+    }
+    out
+}
+
+priv fn has_later_param(list: Vec<ParamUse>, idx: u64, name: str, location: str) -> bool {
+    if idx + 1 >= list.len() { return false }
+    for j in idx + 1..list.len() {
+        if list[j].name == name && list[j].location == location { return true }
+    }
+    false
+}
+
+pub fn find_param(uses: Vec<ParamUse>, name: str, location: str) -> Option<ParamUse> {
+    for p in uses {
+        if p.name == name && p.location == location { return .Some(p.clone()) }
+    }
+    .None
+}
+
+priv fn add_parameters_from(spec: Value, list_ptr: str, mut out: Vec<ParamUse>) {
+    let list_opt = pointer_get(spec, list_ptr)
+    if list_opt is .Some(list) {
+        if list is .Seq { items } {
+            for i in 0..items.len() {
+                let raw = "${list_ptr}/${i}"
+                let ptr = resolve_pointer(spec, raw) ?? raw.clone()
+                let node = pointer_get(spec, ptr) ?? .Null
+                if !(node is .Map { .. }) { continue }
+                let name = str_field(node, "name")
+                let location = str_field(node, "in")
+                if name.is_empty() || location.is_empty() { continue }
+                let required = bool_field(node, "required")
+                out.push(ParamUse { pointer: ptr, name, location, required })
+            }
+        }
+    }
+}
+
+priv fn str_field(v: Value, key: str) -> str {
+    match map_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { s } => s.clone(),
+            _ => "",
+        },
+        .None => "",
+    }
+}
+
+priv fn bool_field(v: Value, key: str) -> bool {
+    match map_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { b } => b,
+            _ => false,
+        },
+        .None => false,
+    }
+}
