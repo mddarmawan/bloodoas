@@ -10,7 +10,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 4.5 ms and the 8.3 MB Stripe spec in 477 ms, uses 68.0 MB peak memory and ships as a 0.86 MB binary: 4.0x, 3.9x, 8.8x and 44x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="bloodoas checks the Petstore fixture in 3.4 ms and the 8.3 MB Stripe spec in 388 ms, uses 67.7 MB peak memory and ships as a 0.86 MB binary: 3.8x, 3.8x, 9.0x and 44x better than oasdiff.">
   </picture>
 </p>
 
@@ -20,11 +20,11 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.7.0).** Ten rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
+> **Status: early (0.8.0).** Ten rules, `check` / `explain` / `fix` / `bless` / `rules` commands,
 > specs from files or git refs, `allOf` schema composition, path template normalization, a policy
 > file, `bloodoas.bless.yaml` for accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown
-> output, 56 tests, and a reproducible benchmark against `oasdiff` and `openapi-changes`. See
-> [Roadmap](#roadmap) for what is not here yet.
+> output, PR comments from the GitHub Action, 58 tests, and a reproducible benchmark against
+> `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what is not here yet.
 
 ## What bloodoas adds
 
@@ -47,9 +47,9 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
 | **Binary size** | **0.86 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **4.5 ms** | 17.8 ms | 35.5 ms |
-| **Stripe spec, 8.3 MB (median)** | **477 ms** | 1845 ms | 1014 ms |
-| **Peak memory on Stripe** | **68.0 MB** | 599 MB | 628 MB |
+| **Petstore fixture (median)** | **3.4 ms** | 13.0 ms | 28.9 ms |
+| **Stripe spec, 8.3 MB (median)** | **388 ms** | 1466 ms | 701 ms |
+| **Peak memory on Stripe** | **67.7 MB** | 610 MB | 628 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -69,19 +69,19 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | bloodoas | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **4.5 ms** | 17.8 ms | 35.5 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **476.9 ms** | 1844.7 ms | 1014.1 ms |
-| Stripe, peak RSS | **68.0 MB** | 598.7 MB | 628.4 MB |
+| Petstore fixture (1 KB, 4 operations), median | **3.4 ms** | 13.0 ms | 28.9 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **387.5 ms** | 1466.0 ms | 700.8 ms |
+| Stripe, peak RSS | **67.7 MB** | 610.0 MB | 628.0 MB |
 | Binary size | **0.86 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
 analyzing the same two documents on one machine; reproduce it with `bench/run.sh`. Medians move
-between runs: on this machine the Stripe figure has ranged from 477 to 886 ms for bloodoas, 1463
-to 1959 ms for oasdiff and 674 to 1014 ms for openapi-changes, and bloodoas has ranged from 3.9
+between runs: on this machine the Stripe figure has ranged from 388 to 886 ms for bloodoas, 1463
+to 1959 ms for oasdiff and 674 to 1014 ms for openapi-changes, and bloodoas has ranged from 3.4
 to 4.9 ms on the Petstore fixture. Builds before 0.5.0 scanned each operation's schemas once per
-rule; 0.5.0 consolidated that into one traversal, 0.6.0 added `allOf` merging, and 0.7.0 caches
-the schema checks per operation and builds path matching tables once. Rerun the benchmark on your
+rule; 0.5.0 consolidated that into one traversal, 0.6.0 added `allOf` merging, and 0.7.0 cached
+the schema checks per operation and built path matching tables once. Rerun the benchmark on your
 own hardware before trusting a ratio.
 
 ## Try it in 30 seconds
@@ -122,7 +122,7 @@ Schema rules work on `$ref` schemas, inline schemas and array items:
 
 ```text
 bloodoas check <base> <revision> [--fail-on error|warn|never] [--config FILE] [--bless FILE]
-                                 [--format text|json|sarif|github|markdown]
+                                 [--format text|json|sarif|github|markdown] [--artifact-uri URI]
 bloodoas fix <base> <revision> -o <out>      write a backward-compatible revision
 bloodoas fix <base> <revision> --dry-run     show what would be fixed
 bloodoas explain [<rule-id>]                 explain a rule, or list the rules
@@ -139,8 +139,10 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
   - `text` (default): human report for terminals and CI logs.
   - `json`: compact report (`ok`, `fail_on`, `summary`, `findings`, `accepted`).
   - `sarif`: SARIF 2.1.0 for GitHub code scanning; each result carries the revision path as
-    `artifactLocation.uri` plus `path`, `method`, `field` and `pointer` properties.
-  - `github`: workflow commands (`::error file=...,title=<rule>::...`) for inline PR annotations.
+    `artifactLocation.uri` plus `path`, `method`, `field` and `pointer` properties. For a git ref
+    input the `ref:` prefix is stripped; `--artifact-uri URI` sets the URI explicitly.
+  - `github`: workflow commands (`::error file=...,title=<rule>::...`) for inline PR annotations,
+    using the same artifact URI as SARIF.
   - `markdown`: summary table for `$GITHUB_STEP_SUMMARY` or PR comments.
 - `check --json` prints one compact JSON document. Schema findings include `field` and a JSON
   `pointer` into the revision:
@@ -237,7 +239,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.7.0
+  - uses: mddarmawan/bloodoas@v0.8.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
@@ -245,10 +247,11 @@ bless:
 
   With `base` set to `origin/main:openapi.yaml`, bloodoas reads the base spec with `git show`,
   so fetching the base ref is all the workflow needs. The action prints the text report, appends
-  a Markdown summary to the run page (`$GITHUB_STEP_SUMMARY`), fails the job on breaking changes,
-  and never uploads specs. For code scanning, write `--format sarif` to a `.sarif` file and
-  upload it with GitHub's `upload-sarif` action; for inline PR annotations run
-  `bloodoas check ... --format github`.
+  a Markdown summary to the run page (`$GITHUB_STEP_SUMMARY`), posts the same Markdown as a pull
+  request comment when the event is a `pull_request` (grant `pull-requests: write`, or set
+  `comment: false` to skip it), fails the job on breaking changes, and never uploads specs. For
+  code scanning, write `--format sarif` to a `.sarif` file and upload it with GitHub's
+  `upload-sarif` action; for inline PR annotations run `bloodoas check ... --format github`.
 
 - **Binary**: `blood build -o bloodoas` produces a self-contained executable (about 0.9 MB on
   macOS arm64). Tagging `v*` runs the [release workflow](.github/workflows/release.yml), which
@@ -285,7 +288,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 56 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
+blood test           # 58 tests: model round trips, pointers, rules, fixes, bless, formats, CLI and git refs
 blood build -o bloodoas
 bench/run.sh         # reproducible benchmark (downloads oasdiff/openapi-changes/Stripe spec)
 python3 bench/make_stats.py  # redraw docs/pictures/stats-{light,dark}.svg from bench/results.md
@@ -315,8 +318,7 @@ Project layout:
   `oneOf`/`anyOf` schema composition.
 - **Sharper matching**: resolve external `$ref`, compare bundled and unbundled specs as equal,
   handle ambiguous template collisions when several revision paths share one shape.
-- **Workflow**: PR comment body from the Markdown report, configurable SARIF artifact path, VS
-  Code/editor diagnostics.
+- **Workflow**: VS Code and editor diagnostics.
 - **Distribution**: npm/WASM package and playground, Windows binary.
 
 Known limitations: `fix` emits YAML (valid for JSON inputs too) and does not preserve comments;
