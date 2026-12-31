@@ -1,0 +1,49 @@
+{
+  "name": "bloodoas",
+  "version": "0.11.0",
+  "description": "BloodOAS: catch breaking OpenAPI changes, explain them, and get a fixed spec. WebAssembly build for Node.js and browsers.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "bloodoas": "bin/bloodoas.js"
+  },
+  "exports": {
+    ".": {
+      "browser": "./lib/browser.js",
+      "default": "./lib/index.js"
+    },
+    "./browser": "./lib/browser.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node test/smoke.mjs"
+  },
+  "keywords": [
+    "openapi",
+    "swagger",
+    "breaking-changes",
+    "api",
+    "diff",
+    "blood",
+    "blood-lang",
+    "wasm"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mddarmawan/bloodoas.git",
+    "directory": "npm"
+  },
+  "homepage": "https://github.com/mddarmawan/bloodoas",
+  "bugs": {
+    "url": "https://github.com/mddarmawan/bloodoas/issues"
+  }
+}
