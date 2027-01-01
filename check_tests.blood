@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 50
+    assert all.len() == 58
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -2101,4 +2101,435 @@ test "identical visibility and contract fixtures produce no findings" {
         let c_new = parse_document(fixture("fixtures/contract-base.yaml")?)?
         assert check_specs(c_old, c_new).len() == 0
     }
+}
+
+test "body rules fixture trips root, header, additionalProperties, union and nullable rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/body-rules-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/body-rules-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 12
+
+        assert findings[0].rule == "parameter-constraint-tightened"
+        assert findings[0].subject == "POST /orders parameter 'tags' (query) constraints tightened: minItems 1 -> 3, uniqueItems (unset) -> true"
+        assert findings[1].rule == "parameter-nullable-changed"
+        assert findings[1].subject == "POST /orders parameter 'cursor' (query) is no longer nullable"
+        assert findings[1].field == "cursor"
+        assert findings[2].rule == "response-additional-properties-widened"
+        assert findings[2].subject == "POST /orders response 200 schema widens additionalProperties"
+        assert findings[2].field == "additionalProperties"
+        assert findings[3].rule == "response-header-constraint-loosened"
+        assert findings[3].subject == "POST /orders response 200 header 'X-Limit' constraints loosened: minimum 1 -> 0, maximum 100 -> (unset)"
+        assert findings[3].field == "X-Limit"
+        assert findings[4].rule == "request-body-constraint-tightened"
+        assert findings[4].subject == "POST /orders request schema constraints tightened: minProperties 1 -> 2"
+        assert findings[5].rule == "request-body-nullable-changed"
+        assert findings[5].subject == "POST /orders request schema is no longer nullable"
+        assert findings[6].rule == "response-body-became-nullable"
+        assert findings[6].subject == "POST /orders response 200 schema became nullable"
+        assert findings[7].rule == "request-body-constraint-tightened"
+        assert findings[7].subject == "POST /search request schema constraints tightened: pattern (unset) -> ^[a-z]+$, minLength 1 -> 3"
+        assert findings[8].rule == "response-body-constraint-loosened"
+        assert findings[8].subject == "POST /search response 200 schema constraints loosened: minItems 2 -> 1, maxItems 10 -> 20, uniqueItems true -> (unset)"
+        assert findings[9].rule == "response-body-constraint-loosened"
+        assert findings[9].subject == "GET /score response 200 schema constraints loosened: minimum 10 -> 5, maximum 100 -> 200, multipleOf 5 -> 1"
+        assert findings[10].rule == "response-body-constraint-loosened"
+        assert findings[10].subject == "POST /orders response 200 property 'items[]' constraints loosened: minLength 1 -> (unset)"
+        assert findings[11].rule == "union-branch-added"
+        assert findings[11].subject == "GET /pets response 200 schema oneOf branch 'bird' added"
+        assert findings[11].field == "bird"
+        assert findings[11].pointer == "/paths/~1pets/get/responses/200/content/application~1json/schema/oneOf/2"
+    }
+}
+
+test "fix repairs body rule findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/body-rules-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/body-rules-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 12
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let order_req = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema") ?? .Null
+        assert map_get(order_req, "minProperties") == .Some(.Int { n: 1 })
+        assert map_get(order_req, "nullable") == .Some(.Bool { b: true })
+
+        let order_resp = pointer_get(reparsed, "/paths/~1orders/post/responses/200/content/application~1json/schema") ?? .Null
+        assert map_get(order_resp, "additionalProperties") == .Some(.Bool { b: false })
+        assert map_has(order_resp, "nullable") == false
+        let order_item = pointer_get(reparsed, "/paths/~1orders/post/responses/200/content/application~1json/schema/properties/items/items") ?? .Null
+        assert map_get(order_item, "minLength") == .Some(.Int { n: 1 })
+
+        let x_limit = pointer_get(reparsed, "/paths/~1orders/post/responses/200/headers/X-Limit/schema") ?? .Null
+        assert map_get(x_limit, "minimum") == .Some(.Int { n: 1 })
+        assert map_get(x_limit, "maximum") == .Some(.Int { n: 100 })
+
+        let search_req = pointer_get(reparsed, "/paths/~1search/post/requestBody/content/application~1json/schema") ?? .Null
+        assert map_get(search_req, "minLength") == .Some(.Int { n: 1 })
+        assert map_has(search_req, "pattern") == false
+
+        let search_resp = pointer_get(reparsed, "/paths/~1search/post/responses/200/content/application~1json/schema") ?? .Null
+        assert map_get(search_resp, "minItems") == .Some(.Int { n: 2 })
+        assert map_get(search_resp, "maxItems") == .Some(.Int { n: 10 })
+        assert map_get(search_resp, "uniqueItems") == .Some(.Bool { b: true })
+
+        let score = pointer_get(reparsed, "/paths/~1score/get/responses/200/content/application~1json/schema") ?? .Null
+        assert map_get(score, "minimum") == .Some(.Int { n: 10 })
+        assert map_get(score, "maximum") == .Some(.Int { n: 100 })
+        assert map_get(score, "multipleOf") == .Some(.Int { n: 5 })
+
+        let cursor = pointer_get(reparsed, "/paths/~1orders/post/parameters/0/schema") ?? .Null
+        assert map_get(cursor, "nullable") == .Some(.Bool { b: true })
+        let tags = pointer_get(reparsed, "/paths/~1orders/post/parameters/1/schema") ?? .Null
+        assert map_get(tags, "minItems") == .Some(.Int { n: 1 })
+        assert map_has(tags, "uniqueItems") == false
+
+        let one_of = pointer_get(reparsed, "/paths/~1pets/get/responses/200/content/application~1json/schema/oneOf") ?? .Null
+        assert seq_count(one_of) == 2
+    }
+}
+
+test "array and object bounds extend property and header constraint rules" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /items:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: object",
+        "              properties:",
+        "                tags:",
+        "                  type: array",
+        "                  minItems: 1",
+        "                  maxItems: 5",
+        "                  uniqueItems: false",
+        "                meta:",
+        "                  type: object",
+        "                  minProperties: 1",
+        "                  maxProperties: 4",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          headers:",
+        "            X-Count:",
+        "              schema:",
+        "                type: array",
+        "                minItems: 2",
+        "                maxItems: 5",
+        "                uniqueItems: true",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  rows:",
+        "                    type: array",
+        "                    minItems: 2",
+        "                    maxItems: 5",
+        "                    uniqueItems: true",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /items:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: object",
+        "              properties:",
+        "                tags:",
+        "                  type: array",
+        "                  minItems: 2",
+        "                  maxItems: 3",
+        "                  uniqueItems: true",
+        "                meta:",
+        "                  type: object",
+        "                  minProperties: 2",
+        "                  maxProperties: 3",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          headers:",
+        "            X-Count:",
+        "              schema:",
+        "                type: array",
+        "                minItems: 1",
+        "                maxItems: 10",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  rows:",
+        "                    type: array",
+        "                    minItems: 1",
+        "                    maxItems: 10",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 4
+    assert findings[0].rule == "request-property-constraint-tightened"
+    assert findings[0].subject == "POST /items request property 'tags' constraints tightened: minItems 1 -> 2, maxItems 5 -> 3, uniqueItems false -> true"
+    assert findings[1].rule == "request-property-constraint-tightened"
+    assert findings[1].subject == "POST /items request property 'meta' constraints tightened: minProperties 1 -> 2, maxProperties 4 -> 3"
+    assert findings[2].rule == "response-header-constraint-loosened"
+    assert findings[2].subject == "POST /items response 200 header 'X-Count' constraints loosened: minItems 2 -> 1, maxItems 5 -> 10, uniqueItems true -> (unset)"
+    assert findings[3].rule == "response-property-constraint-loosened"
+    assert findings[3].subject == "POST /items response 200 property 'rows' constraints loosened: minItems 2 -> 1, maxItems 5 -> 10, uniqueItems true -> (unset)"
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 4
+    assert check_specs(old, result.fixed).len() == 0
+    let reparsed = parse_document(yaml_emit(result.fixed))?
+    assert check_specs(old, reparsed).len() == 0
+
+    let tags = pointer_get(reparsed, "/paths/~1items/post/requestBody/content/application~1json/schema/properties/tags") ?? .Null
+    assert map_get(tags, "minItems") == .Some(.Int { n: 1 })
+    assert map_get(tags, "maxItems") == .Some(.Int { n: 5 })
+    assert map_get(tags, "uniqueItems") == .Some(.Bool { b: false })
+    let meta = pointer_get(reparsed, "/paths/~1items/post/requestBody/content/application~1json/schema/properties/meta") ?? .Null
+    assert map_get(meta, "minProperties") == .Some(.Int { n: 1 })
+    assert map_get(meta, "maxProperties") == .Some(.Int { n: 4 })
+    let x_count = pointer_get(reparsed, "/paths/~1items/post/responses/200/headers/X-Count/schema") ?? .Null
+    assert map_get(x_count, "minItems") == .Some(.Int { n: 2 })
+    assert map_get(x_count, "maxItems") == .Some(.Int { n: 5 })
+    assert map_get(x_count, "uniqueItems") == .Some(.Bool { b: true })
+    let rows = pointer_get(reparsed, "/paths/~1items/post/responses/200/content/application~1json/schema/properties/rows") ?? .Null
+    assert map_get(rows, "minItems") == .Some(.Int { n: 2 })
+    assert map_get(rows, "maxItems") == .Some(.Int { n: 5 })
+    assert map_get(rows, "uniqueItems") == .Some(.Bool { b: true })
+}
+
+test "body rules ignore safe direction changes" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    post:",
+        "      parameters:",
+        "        - name: q",
+        "          in: query",
+        "          schema:",
+        "            type: string",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: string",
+        "              minLength: 5",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          headers:",
+        "            X-Limit:",
+        "              schema:",
+        "                type: integer",
+        "                maximum: 100",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                additionalProperties: true",
+        "  /u:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              oneOf:",
+        "                - $$ref: '#/components/schemas/Cat'",
+        "      responses:",
+        "        '200': { description: ok }",
+        "components:",
+        "  schemas:",
+        "    Cat:",
+        "      type: object",
+        "      properties:",
+        "        kind: { type: string, enum: [cat] }",
+        "    Dog:",
+        "      type: object",
+        "      properties:",
+        "        kind: { type: string, enum: [dog] }",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    post:",
+        "      parameters:",
+        "        - name: q",
+        "          in: query",
+        "          schema:",
+        "            type: string",
+        "            nullable: true",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: string",
+        "              minLength: 2",
+        "              nullable: true",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          headers:",
+        "            X-Limit:",
+        "              schema:",
+        "                type: integer",
+        "                maximum: 50",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                additionalProperties: false",
+        "                maxProperties: 10",
+        "  /u:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              oneOf:",
+        "                - $$ref: '#/components/schemas/Cat'",
+        "                - $$ref: '#/components/schemas/Dog'",
+        "      responses:",
+        "        '200': { description: ok }",
+        "components:",
+        "  schemas:",
+        "    Cat:",
+        "      type: object",
+        "      properties:",
+        "        kind: { type: string, enum: [cat] }",
+        "    Dog:",
+        "      type: object",
+        "      properties:",
+        "        kind: { type: string, enum: [dog] }",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 0
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 0
+    assert result.fixed == new
+}
+
+test "every rule has populated explain metadata" {
+    let all = rules()
+    assert all.len() == 58
+    for r in all {
+        assert r.id.len() > 0
+        assert r.title.len() > 0
+        assert r.what.len() > 20
+        assert r.why.len() > 20
+        assert r.fix.len() > 20
+        assert r.example.len() > 20
+        assert r.severity == .Error
+    }
+}
+
+test "nested response additionalProperties widening and multiple union additions fix clean" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  meta:",
+        "                    type: object",
+        "                    additionalProperties: false",
+        "  /u:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                oneOf:",
+        "                  - $$ref: '#/components/schemas/Cat'",
+        "                discriminator:",
+        "                  propertyName: type",
+        "components:",
+        "  schemas:",
+        "    Cat:",
+        "      type: object",
+        "      properties:",
+        "        type: { type: string, enum: [cat] }",
+        "    Dog:",
+        "      type: object",
+        "      properties:",
+        "        type: { type: string, enum: [dog] }",
+        "    Bird:",
+        "      type: object",
+        "      properties:",
+        "        type: { type: string, enum: [bird] }",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  meta:",
+        "                    type: object",
+        "                    additionalProperties: true",
+        "  /u:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                oneOf:",
+        "                  - $$ref: '#/components/schemas/Cat'",
+        "                  - $$ref: '#/components/schemas/Dog'",
+        "                  - $$ref: '#/components/schemas/Bird'",
+        "                discriminator:",
+        "                  propertyName: type",
+        "components:",
+        "  schemas:",
+        "    Cat:",
+        "      type: object",
+        "      properties:",
+        "        type: { type: string, enum: [cat] }",
+        "    Dog:",
+        "      type: object",
+        "      properties:",
+        "        type: { type: string, enum: [dog] }",
+        "    Bird:",
+        "      type: object",
+        "      properties:",
+        "        type: { type: string, enum: [bird] }",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 3
+    assert findings[0].rule == "response-additional-properties-widened"
+    assert findings[0].subject == "GET /x response 200 property 'meta' widens additionalProperties"
+    assert findings[1].rule == "union-branch-added"
+    assert findings[1].subject == "GET /u response 200 schema oneOf branch 'bird' added"
+    assert findings[2].rule == "union-branch-added"
+    assert findings[2].subject == "GET /u response 200 schema oneOf branch 'dog' added"
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 3
+    assert check_specs(old, result.fixed).len() == 0
+    let reparsed = parse_document(yaml_emit(result.fixed))?
+    assert check_specs(old, reparsed).len() == 0
+    let meta = pointer_get(reparsed, "/paths/~1x/get/responses/200/content/application~1json/schema/properties/meta") ?? .Null
+    assert map_get(meta, "additionalProperties") == .Some(.Bool { b: false })
+    let one_of = pointer_get(reparsed, "/paths/~1u/get/responses/200/content/application~1json/schema/oneOf") ?? .Null
+    assert seq_count(one_of) == 1
 }
