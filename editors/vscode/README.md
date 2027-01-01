@@ -30,9 +30,14 @@ trigger a check.
 
 ```sh
 cd editors/vscode
-npx @vscode/vsce package
+npm run package:vsix
 code --install-extension bloodoas-vscode-0.19.0.vsix
 ```
+
+`npm run package:vsix` runs `npx --yes @vscode/vsce package --no-dependencies` and writes the
+VSIX to this directory. See
+[PUBLISHING.md](https://github.com/mddarmawan/bloodoas/blob/main/editors/vscode/PUBLISHING.md)
+for release, Visual Studio Marketplace and Open VSX steps.
 
 The package contains plain JavaScript and has no runtime dependencies beyond VS Code and Node
 built-ins.

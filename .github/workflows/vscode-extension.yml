@@ -1,0 +1,89 @@
+name: vscode-extension
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "editors/vscode/**"
+      - ".github/workflows/vscode-extension.yml"
+  pull_request:
+    paths:
+      - "editors/vscode/**"
+      - ".github/workflows/vscode-extension.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the packaged VSIX to Visual Studio Marketplace (requires the VSCE_PAT secret)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check extension
+        working-directory: editors/vscode
+        run: npm run check
+      - name: Install Clang
+        run: sudo apt-get update && sudo apt-get install -y clang
+      - name: Install Blood 0.0.28
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh --version 0.0.28
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build native bloodoas
+        run: blood build -o bloodoas
+      - name: Test extension
+        working-directory: editors/vscode
+        env:
+          BLOODOAS_BIN: ${{ github.workspace }}/bloodoas
+        run: npm test
+      - name: Package VSIX
+        working-directory: editors/vscode
+        run: npm run package:vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bloodoas-vscode-vsix
+          path: editors/vscode/*.vsix
+          if-no-files-found: error
+
+  publish:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: bloodoas-vscode-vsix
+          path: dist
+      - name: Check Visual Studio Marketplace token
+        id: token
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -n "$VSCE_PAT" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::VSCE_PAT is not set; skipping Visual Studio Marketplace publish."
+          fi
+      - name: Publish to Visual Studio Marketplace
+        if: steps.token.outputs.available == 'true'
+        working-directory: editors/vscode
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npx --yes @vscode/vsce publish --no-dependencies --packagePath ../../dist/bloodoas-vscode-*.vsix

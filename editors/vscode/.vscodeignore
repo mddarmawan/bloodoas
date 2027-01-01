@@ -1,6 +1,7 @@
 .vscode/**
 .vscodeignore
 .gitignore
+PUBLISHING.md
 test/**
 node_modules/**
 *.vsix
