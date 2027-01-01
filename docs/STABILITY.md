@@ -1,6 +1,6 @@
 # Stability and compatibility policy
 
-Status: this document describes BloodOAS 0.19.0. BloodOAS is pre-1.0 and listed as early in the
+Status: this document describes BloodOAS 0.20.0. BloodOAS is pre-1.0 and listed as early in the
 README. Until 1.0, minor releases may add rules, commands, output formats and fields, and may
 change contracts listed here when a release note calls it out. Patch releases fix defects without
 changing the contracts below. Pin an exact version when your workflow depends on finding strings
@@ -15,7 +15,7 @@ Rule IDs are the stable identifiers used by `--fail-on`, `bloodoas.yaml`, `blood
 `explain`, SARIF `ruleId` and JSON `rule`. IDs use kebab-case and are listed by
 `bloodoas rules --json`.
 
-All 50 rules in 0.19.0 default to `error`. The `Severity` type also supports `warning`, and policy
+All 58 rules in 0.20.0 default to `error`. The `Severity` type also supports `warning`, and policy
 can override any rule to `error`, `warn` or `off`. Compatibility rules:
 
 - Adding a rule is a minor release change.
@@ -358,7 +358,7 @@ Upgrade policy:
 
 ## Proposed machine-readable output versioning
 
-Status: proposal. This is not implemented in 0.19.0. Current JSON reports have no
+Status: proposal. This is not implemented in 0.20.0. Current JSON reports have no
 `schemaVersion` field, and no code reads one.
 
 To make machine consumers safer before 1.0, add a top-level version field to the JSON report
@@ -403,7 +403,7 @@ may break compatibility:
   and should include an upgrade note.
 - JSON field changes follow the proposed `schemaVersion` rules once that proposal is
   implemented. Removing a field without a version bump is a bug.
-- There is no automated deprecation warning in the 0.19.0 CLI. Deprecations are announced in
+- There is no automated deprecation warning in the 0.20.0 CLI. Deprecations are announced in
   `CHANGELOG.md` and the affected docs. The project does not use git tags as mutable aliases:
   `vX.Y.Z` tags are immutable.
 

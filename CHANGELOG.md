@@ -12,8 +12,16 @@ to npm; `0.13.1` is the first release published from CI with npm Trusted Publish
 
 ## [Unreleased]
 
+## [0.20.0] - 2027-01-01
+
 ### Added
 
+- Add eight rules (58 total): `request-body-constraint-tightened`,
+  `response-body-constraint-loosened`, `response-additional-properties-widened`,
+  `response-header-constraint-loosened`, `union-branch-added`, `response-body-became-nullable`,
+  `request-body-nullable-changed` and `parameter-nullable-changed`.
+- Extend existing constraint rules with `minItems`, `maxItems`, `minProperties`,
+  `maxProperties` and `uniqueItems`.
 - Add differential coverage harness `scripts/diff/` and measured report `docs/DIFFERENTIAL.md`
   against oasdiff 1.46.0 on fixtures and pinned Petstore, OpenAI and Stripe specs.
 - Add oasdiff rule coverage inventory in `docs/RULE_COVERAGE.md`.
@@ -23,9 +31,12 @@ to npm; `0.13.1` is the first release published from CI with npm Trusted Publish
 
 ### Changed
 
-- Optimize schema traversal and checks with borrowed views: Stripe check time drops about 3.6x
-  and peak RSS drops by about 12 MB; WASM size drops from 955 KB to 572 KB via `--lto full --opt z`;
-  release CLI binaries use `--opt s`.
+- Optimize schema traversal and checks with borrowed views: Stripe check time drops from about
+  549 ms to 166 ms and peak RSS from about 79 MB to 67 MB.
+- Build released CLI binaries with `--opt s` (0.98 MB on macOS arm64) and WASM with
+  `--lto full --opt z` (626 KB, 225 KB gzip). `bench/run.sh` now builds with `--opt s` to match
+  released binaries.
+- Refresh benchmark results, stat cards and documentation for 0.20.0.
 
 ### Docs
 

@@ -1,5 +1,12 @@
 # Rule coverage inventory: BloodOAS 0.19.0 vs oasdiff 1.46.0
 
+> Note: this inventory is a 0.19.0 snapshot with 50 rules. BloodOAS 0.20.0 adds eight of the
+> recommended gaps below (`request-body-constraint-tightened`, `response-body-constraint-loosened`,
+> `response-additional-properties-widened`, `response-header-constraint-loosened`,
+> `union-branch-added`, `response-body-became-nullable`, `request-body-nullable-changed`,
+> `parameter-nullable-changed`) and extends existing constraint rules with array/object bounds and
+> `uniqueItems`. The remaining recommendations stay as the backlog.
+
 This document compares BloodOAS's 50 rules with the public breaking-change and changelog check catalogue of oasdiff 1.46.0. It is an inventory, not a promise that every oasdiff check belongs in BloodOAS.
 
 Research date: 2027-01-01.

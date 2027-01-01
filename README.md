@@ -14,7 +14,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 4.9 ms and the 8.3 MB Stripe spec in 566 ms, uses 79.1 MB peak memory and ships as a 1.24 MB binary: 2.9x, 2.7x, 7.6x and 31x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 3.8 ms and the 8.3 MB Stripe spec in 166 ms, uses 67.1 MB peak memory and ships as a 0.98 MB binary: 3.4x, 9.0x, 9.3x and 39x better than oasdiff.">
   </picture>
 </p>
 
@@ -24,11 +24,11 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.19.0).** Fifty rules, `check` / `explain` / `fix` / `bless` / `rules`
+> **Status: early (0.20.0).** Fifty-eight rules, `check` / `explain` / `fix` / `bless` / `rules`
 > commands, specs from files or git refs, multi-file specs with external `$ref` bundling, `allOf`
 > schema composition, path template normalization, a policy file, `bloodoas.bless.yaml` for
 > accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown output, PR comments from the
-> GitHub Action, curl, Homebrew, PowerShell, npm (WASM) and VS Code installs, a browser playground, 131 tests, and a
+> GitHub Action, curl, Homebrew, PowerShell, npm (WASM) and VS Code installs, a browser playground, 137 tests, and a
 > reproducible benchmark against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what
 > is not here yet.
 
@@ -74,14 +74,14 @@ cd editors/vscode
 code --extensionDevelopmentPath="$PWD" /path/to/your/api-repo
 # or package and install
 npm run package:vsix
-code --install-extension bloodoas-vscode-0.19.0.vsix
+code --install-extension bloodoas-vscode-0.20.0.vsix
 ```
 
 The extension is tested and packaged by `.github/workflows/vscode-extension.yml`. Publishing to
 the Visual Studio Marketplace and Open VSX is separate from CLI releases and documented in
 [`editors/vscode/PUBLISHING.md`](editors/vscode/PUBLISHING.md).
 
-The extension needs the native `bloodoas` CLI (0.19.0 or compatible) and `git` on `PATH`. The npm
+The extension needs the native `bloodoas` CLI (0.20.0 or compatible) and `git` on `PATH`. The npm
 WebAssembly CLI does not support git refs or policy/bless files. Settings: `bloodoas.path`
 (default `bloodoas`), `bloodoas.failOn` (default `error`), `bloodoas.baseRef` (default `HEAD`).
 Commands: **BloodOAS: Check Current File**, **BloodOAS: Fix Against Base Ref** (dry-run preview
@@ -112,10 +112,10 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | | **BloodOAS** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
-| **Binary size** | **1.24 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **4.9 ms** | 14.1 ms | 29.8 ms |
-| **Stripe spec, 8.3 MB (median)** | **566 ms** | 1515 ms | 772 ms |
-| **Peak memory on Stripe** | **79.1 MB** | 600 MB | 654 MB |
+| **Binary size** | **0.98 MB** | 37.9 MB | 56.3 MB |
+| **Petstore fixture (median)** | **3.8 ms** | 13.1 ms | 29.3 ms |
+| **Stripe spec, 8.3 MB (median)** | **166 ms** | 1495 ms | 687 ms |
+| **Peak memory on Stripe** | **67.1 MB** | 627 MB | 639 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -136,15 +136,15 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | BloodOAS | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **4.9 ms** | 14.1 ms | 29.8 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **565.7 ms** | 1515.1 ms | 771.7 ms |
-| Stripe, peak RSS | **79.1 MB** | 599.8 MB | 653.7 MB |
-| Binary size | **1.24 MB** | 37.88 MB | 56.34 MB |
+| Petstore fixture (1 KB, 4 operations), median | **3.8 ms** | 13.1 ms | 29.3 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **166.2 ms** | 1495.2 ms | 686.5 ms |
+| Stripe, peak RSS | **67.1 MB** | 627.2 MB | 639.0 MB |
+| Binary size | **0.98 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
 analyzing the same two documents on one machine; reproduce it with `bench/run.sh`. Medians move
-between runs: on this machine the Stripe figure has ranged from 355 to 886 ms for BloodOAS, 1463
+between runs: on this machine the Stripe figure has ranged from 166 to 886 ms for BloodOAS, 1463
 to 2365 ms for oasdiff and 674 to 1089 ms for openapi-changes, and BloodOAS has ranged from 3.2
 to 6.3 ms on the Petstore fixture. The 0.14.0 run was faster than the noisy 0.13.1 run on the
 same machine. 0.15.0 adds nested, array item and union schema traversal plus a memoized
@@ -154,7 +154,10 @@ the binary grows to 1.10 MB and Stripe runs in 423 ms in that run. 0.18.0 adds t
 for security credentials and endpoints and response header enums; the binary grows to 1.11 MB and
 Stripe runs in 417 ms in that run. 0.19.0 adds eleven rules, deterministic path pairing,
 bundled ref rebasing, Windows x64 builds and the VS Code extension; the binary grows to 1.24 MB
-and Stripe runs in 566 ms in this run, within the observed range. Builds before 0.5.0 scanned each operation's schemas once per
+and Stripe ran in 566 ms in that run, within the observed range. 0.20.0 adds borrowed-view schema
+traversal, eight more rules (58 total), `--opt s` release builds and `--lto full --opt z` WASM:
+Stripe drops to 166 ms, peak RSS to 67.1 MB, the release binary to 0.98 MB and the WASM to 626 KB
+(225 KB gzip). Benchmark builds now use `--opt s` to match released binaries. Builds before 0.5.0 scanned each operation's schemas once per
 rule; 0.5.0 consolidated that into one traversal, 0.6.0 added `allOf` merging, 0.7.0 cached the
 schema checks per operation and built path matching tables once, and 0.12.0 added the media-type
 rule, 0.13.0 adds external `$ref` bundling (a quick text scan on single-file specs), 0.13.1
@@ -276,10 +279,10 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
 | `response-property-required-removed` | error | A response property listed in the base schema's `required` list is optional in the revision while still documented | Adds the property back to the response schema's `required` list |
 | `parameter-enum-values-removed` | error | An enum on a parameter schema no longer allows one or more values the base spec allowed | Adds the removed values back to the parameter schema's `enum` list, keeping values the revision added |
 | `property-format-changed` | error | A request or response property's `format` changed, or a format was added where the base spec had none | Restores the base spec's `format` on the property, or removes it when the base spec had none |
-| `request-property-constraint-tightened` | error | A request property gained or narrowed `pattern`, length, numeric, exclusive bound or `multipleOf` constraints | Restores the base spec's constraint values and removes constraints that did not exist before |
+| `request-property-constraint-tightened` | error | A request property gained or narrowed `pattern`, length, numeric, exclusive bound, `multipleOf`, array/object bounds or `uniqueItems` constraints | Restores the base constraint values and removes constraints that did not exist before |
 | `parameter-type-changed` | error | The `type` of a parameter schema differs from the base spec | Restores the base spec's `type` on the parameter schema |
 | `parameter-format-changed` | error | A parameter schema's `format` changed, or a format was added where the base spec had none | Restores the base spec's `format`, or removes it when the base spec had none |
-| `parameter-constraint-tightened` | error | A parameter schema gained or narrowed `pattern`, length, numeric, exclusive bound or `multipleOf` constraints | Restores the base spec's constraint values and removes constraints that did not exist before |
+| `parameter-constraint-tightened` | error | A parameter schema gained or narrowed `pattern`, length, numeric, exclusive bound, `multipleOf`, array/object bounds or `uniqueItems` constraints | Restores the base constraint values and removes constraints that did not exist before |
 | `response-property-became-nullable` | error | A response property that could not be null in the base spec is nullable in the revision | Restores the base spec's `nullable` and `type` values on the response property |
 | `request-body-removed` | error | An operation documented a request body in the base spec and the revision has none | Restores the removed request body, including its content and schema, from the base spec |
 | `union-branch-removed` | error | A `oneOf` or `anyOf` schema lists a branch in the base spec that is missing from the revision | Appends the removed branch from the base spec back to the revision's `oneOf` or `anyOf` list |
@@ -307,8 +310,16 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
 | `response-property-write-only-added` | error | A response property gains `writeOnly: true`, so servers no longer return it | Restores the base `writeOnly` value on the response property, or removes it when the base spec did not set it |
 | `parameter-content-type-changed` | error | A parameter using `content` changes or drops a media type key present in the base spec | Restores the base `content` map, including its media type key and schema, on the parameter |
 | `response-header-enum-widened` | error | A response header schema enum adds values the base spec did not document, or drops the enum restriction | Restores the base `enum` list on the response header schema, removing added values |
-| `response-property-constraint-loosened` | error | A response property drops or widens `pattern`, length, numeric or exclusive bound constraints, or loosens `multipleOf` | Restores the base spec's constraint values on the response property |
+| `response-property-constraint-loosened` | error | A response property drops or widens `pattern`, length, numeric or exclusive bound constraints, loosens `multipleOf`, or drops array/object bounds or `uniqueItems` | Restores the base constraint values on the response property |
 | `media-type-schema-removed` | error | A request or response media type entry that had a `schema` in the base spec no longer defines one | Restores the base spec's schema into the media type entry |
+| `request-body-constraint-tightened` | error | A request body root, array item or union branch gains or narrows `pattern`, length, numeric, `multipleOf`, array or object bounds, or `uniqueItems` | Restores the base constraint values on that schema root |
+| `response-body-constraint-loosened` | error | A response body root, array item or union branch drops or widens `pattern`, length, numeric, `multipleOf`, array or object bounds, or `uniqueItems` | Restores the base constraint values on that response schema root |
+| `response-additional-properties-widened` | error | A response schema permits additional properties that the base spec forbade or constrained | Restores the base `additionalProperties` setting on the response schema |
+| `response-header-constraint-loosened` | error | A response header schema drops or widens `pattern`, length, numeric, `multipleOf`, array or object bounds, or `uniqueItems` | Restores the base constraint values on the response header schema |
+| `union-branch-added` | error | A response `oneOf` or `anyOf` union gains a branch the base spec did not define | Removes the added branch from the response union |
+| `response-body-became-nullable` | error | A response body root or array item schema allows null where the base spec did not | Restores the base `nullable` and `type` values on the response body schema |
+| `request-body-nullable-changed` | error | A request body root or array item schema no longer allows null | Restores the base `nullable` and `type` values on the request body schema |
+| `parameter-nullable-changed` | error | A query, header or cookie parameter schema no longer allows null | Restores the base `nullable` and `type` values on the parameter schema |
 
 Run `./bloodoas explain <rule-id>` for the full explanation and example.
 
@@ -406,7 +417,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.19.0
+  - uses: mddarmawan/bloodoas@v0.20.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
@@ -472,7 +483,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 131 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs, bundling, nested and union schemas, security, headers, matching, remote refs and wasm exports
+blood test           # 137 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs, bundling, nested and union schemas, security, headers, matching, remote refs, body/nullability roots and wasm exports
 scripts/build-wasm.sh # rebuild npm/dist/bloodoas.wasm
 cd npm && npm test   # WASM API and JS CLI smoke tests
 cd editors/vscode && npm run check && npm test  # VS Code extension (set BLOODOAS_BIN=../../bloodoas for integration test)
@@ -498,7 +509,7 @@ Project layout:
 | `format.blood` | Text, JSON, SARIF, GitHub annotation and Markdown output |
 | `cli.blood` | Argument parsing and `main` |
 | `wasm.blood` | Buffer-based WASM entry points for the npm package and browser playground |
-| `fixtures/` | Petstore, Users, Accounts, Billing, Composed, Rename, Shipping, Media, Catalog, Params, Nested, Union, Security, OAuth, Scheme, Constraints, Headers, Serialization, Roots, Visibility, Contract and multi-file specs used by tests and demos |
+| `fixtures/` | Petstore, Users, Accounts, Billing, Composed, Rename, Shipping, Media, Catalog, Params, Nested, Union, Security, OAuth, Scheme, Constraints, Headers, Serialization, Roots, Visibility, Contract, Body rules and multi-file specs used by tests and demos |
 | `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`) |
 | `scripts/diff/` | Differential coverage harness against oasdiff (`run.sh`, `run.py`, `normalize.py`, `mutations.py`) and [`docs/DIFFERENTIAL.md`](docs/DIFFERENTIAL.md) |
 | `scripts/measure-size.sh` | Binary/WASM size report and optional byte budgets |
@@ -512,8 +523,8 @@ Project layout:
 
 ## Roadmap
 
-- **More rules**: response header constraint changes, OAuth2 flow scope descriptions, request and
-  response cookie schema details.
+- **More rules**: OAuth2 flow scope descriptions, request and response cookie schema details,
+  and other long-tail rules tracked in [`docs/RULE_COVERAGE.md`](docs/RULE_COVERAGE.md).
 - **Sharper matching**: fetch remote `http(s)$ref` files when explicitly allowed. Blocked on
   Blood 0.0.28 lacking an HTTP/TLS client in `std`: raw sockets exist in `std.sys.Net`, but HTTPS
   needs the first-party `http.tls` package and extra package capabilities. Remote refs are

@@ -198,11 +198,11 @@ npm view bloodoas versions --json
 
 The `gitHead` value must match the tag commit and `dist.attestations.provenance` must be
 present (the 0.19.0 check returned `predicateType: "https://slsa.dev/provenance/v1"`). The
-0.19.0 verification commands were:
+verification commands used for 0.20.0 were:
 
 ```sh
-npm view bloodoas@0.19.0 version gitHead dist.integrity --json
-npm view bloodoas@0.19.0 dist.attestations --json
+npm view bloodoas@0.20.0 version gitHead dist.integrity --json
+npm view bloodoas@0.20.0 dist.attestations --json
 ```
 
 Historical note: `0.12.0`, `0.12.1` and `0.13.0` were tagged in git but never published to npm;
@@ -239,7 +239,7 @@ brew test mddarmawan/tap/bloodoas
 Manual step (GitHub credentials, external repository): update
 `mddarmawan/bloodoas-demo/.github/workflows/compare.yaml`.
 
-- [ ] Change `uses: mddarmawan/bloodoas@vX.Y.Z` (currently `@v0.19.0`) and commit:
+- [ ] Change `uses: mddarmawan/bloodoas@vX.Y.Z` (currently `@v0.20.0`) and commit:
 
 ```sh
 git diff .github/workflows/compare.yaml

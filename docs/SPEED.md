@@ -8,13 +8,13 @@ them.
 
 - **Date:** 2027-01-01
 - **Machine:** Apple Silicon (macOS arm64, Darwin 27.3.1), 8 cores
-- **Toolchain:** Blood 0.0.28, `blood build -o bench/tools/bloodoas`
+- **Toolchain:** Blood 0.0.28, `blood build --opt s -o bench/tools/bloodoas` (matching release builds)
 
 ## Tools and commands
 
 | Tool | Version | Where it came from | Timed command |
 |---|---|---|---|
-| bloodoas | 0.19.0 | built from this checkout | `bloodoas check base rev` |
+| bloodoas | 0.20.0 | built from this checkout with `--opt s` | `bloodoas check base rev` |
 | oasdiff | 1.46.0 | `oasdiff_1.46.0_darwin_all.tar.gz` GitHub release | `oasdiff breaking base rev` |
 | openapi-changes | 0.6.0 | `openapi-changes_0.6.0_darwin_arm64.tar.gz` GitHub release | `openapi-changes report base rev` |
 
@@ -41,11 +41,11 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
 
 ## Caveats
 
-- **Different rule sets.** `bloodoas` implements 50 rules and prints a text or JSON report;
+- **Different rule sets.** `bloodoas` implements 58 rules and prints a text or JSON report;
   `oasdiff breaking` implements a much larger rule catalogue; `openapi-changes report` emits a JSON
   report from its own engine. The table compares the cost of loading and analyzing the same two
   documents with each tool's natural command, not identical work.
-- **Numbers vary between runs.** Medians on this machine have ranged from 355 to 886 ms for
+- **Numbers vary between runs.** Medians on this machine have ranged from 166 to 886 ms for
   BloodOAS, 1463 to 2365 ms for oasdiff and 674 to 1089 ms for openapi-changes on the Stripe spec,
   and from 3.2 to 6.3 ms for BloodOAS on the Petstore fixture. One 0.4.0 run had openapi-changes
   slightly ahead of BloodOAS on the Stripe spec (689 vs 722 ms). The 0.5.0 build added two rules
@@ -61,9 +61,11 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
   schemas, discriminator mappings and OAuth2 flows and scopes, plus response range coverage,
   0.18.0 adds three rules (39 total) for security credentials and endpoints and response header
   enums, and 0.19.0 adds eleven rules (50 total), deterministic path pairing, bundled/inline ref
-  rebasing, Windows x64 builds and the VS Code extension. Peak RSS on Stripe stayed between
-  68.4 MB and 79.1 MB and the binary grew from 0.99 MB to 1.24 MB across these schema, rule and
-  matching additions. Rerun `bench/run.sh` to see numbers for your machine and load.
+  rebasing, Windows x64 builds and the VS Code extension, and 0.20.0 adds eight rules (58 total)
+  plus borrowed-view schema traversal and size-optimized release/WASM builds. Peak RSS on Stripe
+  moved from 68.4 MB up to 79.1 MB during rule growth and dropped to 67.1 MB in 0.20.0; release
+  binaries built with `--opt s` are 0.98 MB and WASM built with `--lto full --opt z` is 626 KB
+  (225 KB gzip). Rerun `bench/run.sh` to see numbers for your machine and load.
 - **Exit codes differ by design.** `bloodoas check` exits 1 when breaking changes reach `fail_on`
   (default `error`). `oasdiff breaking` exits 0 unless `--fail-on` is passed; `openapi-changes
   report` exits 0. Timings measure analysis, not failure policy.
@@ -88,15 +90,15 @@ Raw output from the run shown in the README:
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.19.0 | 4.9 | 4.8 | 3.7 | 2.5 | 1.24 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 14.1 | 14.6 | 12.7 | 21.5 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 29.8 | 30.6 | 28.2 | 36.3 | 56.34 | 0 |
+| bloodoas | bloodoas 0.20.0 | 3.8 | 3.8 | 3.0 | 2.3 | 0.98 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 13.1 | 13.2 | 11.8 | 21.0 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 29.3 | 29.5 | 28.4 | 36.7 | 56.34 | 0 |
 
 ### Stripe OpenAPI 3 (8317513 bytes, 431 paths, one operation removed)
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.19.0 | 565.7 | 565.7 | 560.5 | 79.1 | 1.24 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 1515.1 | 1555.5 | 1497.6 | 599.8 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 771.7 | 785.7 | 697.4 | 653.7 | 56.34 | 0 |
+| bloodoas | bloodoas 0.20.0 | 166.2 | 166.7 | 164.5 | 67.1 | 0.98 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 1495.2 | 1496.8 | 1477.0 | 627.2 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 686.5 | 701.2 | 661.4 | 639.0 | 56.34 | 0 |
 ```
