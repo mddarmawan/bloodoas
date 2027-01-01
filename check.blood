@@ -33,22 +33,27 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     append_findings(mut findings, schema.enum_removed)
     check_parameter_removed(old, new, ops, mut findings)
     append_findings(mut findings, schema.nullable_changed)
+    append_findings(mut findings, schema.request_body_nullable_changed)
     check_request_body_required_added(old, new, ops, mut findings)
     check_media_type_removed(old, new, ops, mut findings)
     append_findings(mut findings, schema.format_changed)
     append_findings(mut findings, schema.response_required_removed)
     append_findings(mut findings, schema.constraint_tightened)
+    append_findings(mut findings, schema.request_body_constraint_tightened)
     check_response_header_removed(old, new, ops, mut findings)
     check_parameter_enum_removed(old, new, ops, mut findings)
     append_findings(mut findings, schema.response_nullable_added)
+    append_findings(mut findings, schema.response_body_nullable_added)
     append_findings(mut findings, schema.union_removed)
     append_findings(mut findings, schema.discriminator_changed)
     check_parameter_type_changed(old, new, ops, mut findings)
     check_parameter_format_changed(old, new, ops, mut findings)
     check_parameter_constraint_tightened(old, new, ops, mut findings)
+    check_parameter_nullable_changed(old, new, ops, mut findings)
     check_request_body_removed(old, new, ops, mut findings)
     append_findings(mut findings, schema.request_enum_added)
     append_findings(mut findings, schema.additional_props_tightened)
+    append_findings(mut findings, schema.response_additional_props_widened)
     check_parameter_enum_added(old, new, ops, mut findings)
     check_security_schemes(old, new, mut findings)
     check_security_requirements(old, new, ops, mut findings)
@@ -61,8 +66,10 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     append_findings(mut findings, schema.request_read_only_added)
     append_findings(mut findings, schema.response_write_only_added)
     append_findings(mut findings, schema.response_constraint_loosened)
+    append_findings(mut findings, schema.response_body_constraint_loosened)
     check_parameter_content_type_changed(old, new, ops, mut findings)
     check_media_type_schema_removed(old, new, ops, mut findings)
+    append_findings(mut findings, schema.union_added)
     findings
 }
 
@@ -715,6 +722,70 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 subject: f.subject.clone(),
                 action: "restored the media type schema from the base spec",
             })
+        } else if f.rule == "request-body-constraint-tightened" {
+            let next = fix_request_property_constraint_tightened(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the request body constraints from the base spec",
+            })
+        } else if f.rule == "response-body-constraint-loosened" {
+            let next = fix_response_property_constraint_loosened(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the response body constraints from the base spec",
+            })
+        } else if f.rule == "response-additional-properties-widened" {
+            let next = fix_additional_properties_tightened(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the base additionalProperties setting",
+            })
+        } else if f.rule == "response-header-constraint-loosened" {
+            let next = fix_response_property_constraint_loosened(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the response header constraints from the base spec",
+            })
+        } else if f.rule == "union-branch-added" {
+            let next = fix_union_branch_added(move fixed, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "removed the added schema branch",
+            })
+        } else if f.rule == "response-body-became-nullable" {
+            let next = fix_response_property_became_nullable(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "disallowed null on the response body schema again",
+            })
+        } else if f.rule == "request-body-nullable-changed" {
+            let next = fix_nullable_changed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "allowed null again as in the base spec",
+            })
+        } else if f.rule == "parameter-nullable-changed" {
+            let next = fix_nullable_changed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "allowed null again as in the base spec",
+            })
         }
     }
     let repaired = repair_imported_refs(old, fixed)
@@ -1158,6 +1229,12 @@ pub struct SchemaFindings {
     pub request_read_only_added: Vec<Finding>,
     pub response_write_only_added: Vec<Finding>,
     pub response_constraint_loosened: Vec<Finding>,
+    pub request_body_constraint_tightened: Vec<Finding>,
+    pub response_body_constraint_loosened: Vec<Finding>,
+    pub response_additional_props_widened: Vec<Finding>,
+    pub request_body_nullable_changed: Vec<Finding>,
+    pub response_body_nullable_added: Vec<Finding>,
+    pub union_added: Vec<Finding>,
 }
 
 priv fn append_findings(mut findings: Vec<Finding>, list: Vec<Finding>) {
@@ -1187,6 +1264,13 @@ priv fn schema_use_at(base: SchemaUse, pointer: str) -> SchemaUse {
         media: base.media.clone(),
         response_code: base.response_code.clone(),
     }
+}
+
+/// Schema roots that are not named properties: top-level object/scalar roots and array item or
+/// union branch roots. Root object/scalar bodies and top-level array containers are checked by
+/// the content root walker instead.
+priv fn is_nested_schema_root(prefix: str) -> bool {
+    prefix.len() > 0 && (prefix.contains("[]") || prefix.contains("oneOf[") || prefix.contains("anyOf["))
 }
 
 priv fn is_object_like(spec: Value, ptr: str) -> bool {
@@ -1424,6 +1508,11 @@ priv fn schema_fields_equal(old_node: Value, new_node: Value) -> bool {
     if !field_equal(old_node, new_node, "exclusiveMinimum") { return false }
     if !field_equal(old_node, new_node, "exclusiveMaximum") { return false }
     if !field_equal(old_node, new_node, "multipleOf") { return false }
+    if !field_equal(old_node, new_node, "minItems") { return false }
+    if !field_equal(old_node, new_node, "maxItems") { return false }
+    if !field_equal(old_node, new_node, "minProperties") { return false }
+    if !field_equal(old_node, new_node, "maxProperties") { return false }
+    if !field_equal(old_node, new_node, "uniqueItems") { return false }
     if !field_equal(old_node, new_node, "discriminator") { return false }
     if !field_equal(old_node, new_node, "additionalProperties") { return false }
     if !field_equal(old_node, new_node, "readOnly") { return false }
@@ -1537,6 +1626,7 @@ priv fn collect_schema_pairs(
     depth: u64,
     mut out: Vec<SchemaPair>,
     mut union_removed: Vec<Finding>,
+    mut union_added: Vec<Finding>,
     mut seen: Vec<str>,
     refs_stable: bool,
     mut memo: std.Map<str, bool>,
@@ -1560,7 +1650,7 @@ priv fn collect_schema_pairs(
             let child_old = schema_use_at(ou, old_items)
             let child_new = schema_use_at(nu, new_items)
             collect_schema_pairs(
-                old, new, op, child_old, child_new, items_prefix, depth + 1, mut out, mut union_removed, mut seen, refs_stable, mut memo
+                old, new, op, child_old, child_new, items_prefix, depth + 1, mut out, mut union_removed, mut union_added, mut seen, refs_stable, mut memo
             )
             return
         }
@@ -1607,8 +1697,40 @@ priv fn collect_schema_pairs(
                 let child_old = schema_use_at(ou, old_union.branches[i].clone())
                 let child_new = schema_use_at(nu, new_union.branches[target.to_u64()].clone())
                 collect_schema_pairs(
-                    old, new, op, child_old, child_new, branch_prefix, depth + 1, mut out, mut union_removed, mut seen, refs_stable, mut memo
+                    old, new, op, child_old, child_new, branch_prefix, depth + 1, mut out, mut union_removed, mut union_added, mut seen, refs_stable, mut memo
                 )
+            }
+        }
+        if ou.response_code != "" && new_union.keyword.len() > 0 && new_union.keyword == old_union.keyword {
+            let matched: Vec<bool> = []
+            for _ in 0..new_union.branches.len() { matched.push(false) }
+            for target in matches {
+                if target >= 0 {
+                    let idx = target.to_u64()
+                    if idx < matched.len() { matched[idx] = true }
+                }
+            }
+            let where_text = "response ${ou.response_code}"
+            let schema_text = if prefix.len() == 0 { "schema" } else { "property '$prefix'" }
+            let j = new_union.branches.len()
+            while j > 0 {
+                j -= 1
+                if matched[j] { continue }
+                let label = branch_label(new, new_union.branches[j].clone(), match_prop, j)
+                let subject = "$verb ${op.path} $where_text $schema_text ${new_union.keyword} branch '$label' added"
+                union_added.push(Finding {
+                    rule: "union-branch-added",
+                    severity: .Error,
+                    path: op.path.clone(),
+                    old_path: op.old_path.clone(),
+                    method: op.method.clone(),
+                    response_code: ou.response_code.clone(),
+                    field: label.clone(),
+                    pointer: "${new_union.pointer}/${j}",
+                    old_pointer: old_union.pointer.clone(),
+                    subject,
+                    message: "Schema branch '$label' in ${new_union.keyword} of $verb ${op.path} ($where_text) was added; clients built for the base variants can fail to decode or validate it. Run `bloodoas fix` to remove it.",
+                })
             }
         }
     }
@@ -1624,7 +1746,7 @@ priv fn collect_schema_pairs(
                 let child_old = schema_use_at(ou, old_child_ptr)
                 let child_new = schema_use_at(nu, new_child_ptr)
                 collect_schema_pairs(
-                    old, new, op, child_old, child_new, child_prefix, depth + 1, mut out, mut union_removed, mut seen, refs_stable, mut memo
+                    old, new, op, child_old, child_new, child_prefix, depth + 1, mut out, mut union_removed, mut union_added, mut seen, refs_stable, mut memo
                 )
             }
         }
@@ -1637,6 +1759,7 @@ priv fn collect_schema_pairs(
 priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> SchemaFindings {
     let pairs: Vec<SchemaPair> = []
     let union_removed: Vec<Finding> = []
+    let union_added: Vec<Finding> = []
     let eq_memo: std.Map<str, bool> = std.Map.new()
     let refs_stable = field_equal(old, new, "components") && field_equal(old, new, "x-bloodoas-bundle")
     for op in ops {
@@ -1648,7 +1771,7 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
             if found is .Some(nu) {
                 let seen: Vec<str> = []
                 collect_schema_pairs(
-                    old, new, op, ou, nu, "", 0, mut pairs, mut union_removed, mut seen, refs_stable, mut eq_memo
+                    old, new, op, ou, nu, "", 0, mut pairs, mut union_removed, mut union_added, mut seen, refs_stable, mut eq_memo
                 )
             }
         }
@@ -1671,6 +1794,11 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
     let request_read_only_added: Vec<Finding> = []
     let response_write_only_added: Vec<Finding> = []
     let response_constraint_loosened: Vec<Finding> = []
+    let request_body_constraint_tightened: Vec<Finding> = []
+    let response_body_constraint_loosened: Vec<Finding> = []
+    let response_additional_props_widened: Vec<Finding> = []
+    let request_body_nullable_changed: Vec<Finding> = []
+    let response_body_nullable_added: Vec<Finding> = []
     for i in 0..pairs.len() {
         let pair = pairs[i].clone()
         let op = pair.op.clone()
@@ -1694,6 +1822,9 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
             old, new, op, ou, nu2, old_props, new_props, prefix, mut response_required_removed
         )
         check_constraint_pair(old, new, op, ou, nu2, old_props, new_props, prefix, mut constraint_tightened)
+        check_request_body_constraint_pair(old, new, op, ou, nu2, prefix, mut request_body_constraint_tightened)
+        check_response_body_nullable_pair(old, new, op, ou, nu2, prefix, mut response_body_nullable_added)
+        check_request_body_nullable_pair(old, new, op, ou, nu2, prefix, mut request_body_nullable_changed)
         check_response_nullable_pair(
             old, new, op, ou, nu2, old_props, new_props, prefix, mut response_nullable_added
         )
@@ -1702,6 +1833,9 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
         )
         check_additional_properties_tightened(
             old, new, op, ou, nu2, prefix, mut additional_props_tightened
+        )
+        check_response_additional_properties_widened(
+            old, new, op, ou, nu2, prefix, mut response_additional_props_widened
         )
         check_discriminator_mapping(old, new, op, ou, nu2, prefix, mut discriminator_changed)
         check_schema_root_enum_pair(old, new, op, ou, nu2, prefix, mut root_enum_removed)
@@ -1717,6 +1851,7 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
         check_response_constraint_pair(
             old, new, op, ou, nu2, old_props, new_props, prefix, mut response_constraint_loosened
         )
+        check_response_body_constraint_pair(old, new, op, ou, nu2, prefix, mut response_body_constraint_loosened)
     }
     SchemaFindings {
         required_added,
@@ -1738,6 +1873,12 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
         request_read_only_added,
         response_write_only_added,
         response_constraint_loosened,
+        request_body_constraint_tightened,
+        response_body_constraint_loosened,
+        response_additional_props_widened,
+        request_body_nullable_changed,
+        response_body_nullable_added,
+        union_added,
     }
 }
 
@@ -2211,6 +2352,63 @@ priv fn is_false_bool(v: Value) -> bool {
     }
 }
 
+priv fn is_true_bool(v: Value) -> bool {
+    match v {
+        .Bool { b } => b,
+        _ => false,
+    }
+}
+
+priv fn unique_items_tightened(old_node: Value, new_node: Value) -> Option<ConstraintChange> {
+    let new_v = match map_lookup(new_node, "uniqueItems") {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    if !is_true_bool(new_v) { return .None }
+    let old_opt = map_lookup(old_node, "uniqueItems")
+    match old_opt {
+        .Some(old_v) => {
+            if is_true_bool(old_v) { return .None }
+            .Some(ConstraintChange {
+                key: "uniqueItems",
+                had_old: true,
+                old_value: old_v.to_owned(),
+                label: "uniqueItems ${constraint_text(old_v)} -> ${constraint_text(new_v)}",
+            })
+        },
+        .None => .Some(ConstraintChange {
+            key: "uniqueItems",
+            had_old: false,
+            old_value: .Null,
+            label: "uniqueItems (unset) -> ${constraint_text(new_v)}",
+        }),
+    }
+}
+
+priv fn loosened_unique_items_change(old_node: Value, new_node: Value) -> Option<ConstraintChange> {
+    let old_v = match map_lookup(old_node, "uniqueItems") {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    if !is_true_bool(old_v) { return .None }
+    let new_opt = map_lookup(new_node, "uniqueItems")
+    let changed = match new_opt {
+        .None => true,
+        .Some(nv) => !is_true_bool(nv),
+    }
+    if !changed { return .None }
+    let new_text = match new_opt {
+        .Some(nv) => constraint_text(nv),
+        .None => "(unset)",
+    }
+    .Some(ConstraintChange {
+        key: "uniqueItems",
+        had_old: true,
+        old_value: old_v.to_owned(),
+        label: "uniqueItems ${constraint_text(old_v)} -> $new_text",
+    })
+}
+
 priv fn is_one_number(v: Value) -> bool {
     match v {
         .Int { n } => n == 1,
@@ -2365,6 +2563,16 @@ priv fn tightened_constraints(old_node: Value, new_node: Value) -> Vec<Constrain
     if ex_max is .Some(c) { out.push(c) }
     let mult = multiple_of_change(old_node, new_node)
     if mult is .Some(c) { out.push(c) }
+    let min_items = bound_change(old_node, new_node, "minItems", true)
+    if min_items is .Some(c) { out.push(c) }
+    let max_items = bound_change(old_node, new_node, "maxItems", false)
+    if max_items is .Some(c) { out.push(c) }
+    let min_props = bound_change(old_node, new_node, "minProperties", true)
+    if min_props is .Some(c) { out.push(c) }
+    let max_props = bound_change(old_node, new_node, "maxProperties", false)
+    if max_props is .Some(c) { out.push(c) }
+    let unique = unique_items_tightened(old_node, new_node)
+    if unique is .Some(c) { out.push(c) }
     out
 }
 
@@ -2436,6 +2644,168 @@ priv fn fix_request_property_constraint_tightened(
         }
     }
     pointer_set(cur, new_ptr, updated)
+}
+
+priv fn check_request_body_constraint_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    if ou.response_code != "" { return }
+    if !is_nested_schema_root(prefix) { return }
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    let changes = tightened_constraints(old_node, new_node)
+    if changes.len() == 0 { return }
+    let labels: Vec<str> = []
+    for c in changes {
+        labels.push(c.label.clone())
+    }
+    let change_text = std.text.join(labels, ", ")
+    let verb = method_upper(op.method)
+    let schema_text = "property '$prefix'"
+    let subject = "$verb ${op.path} request $schema_text constraints tightened: $change_text"
+    findings.push(Finding {
+        rule: "request-body-constraint-tightened",
+        severity: .Error,
+        path: op.path.clone(),
+        old_path: op.old_path.clone(),
+        method: op.method.clone(),
+        response_code: "",
+        field: prefix.clone(),
+        pointer: nu.pointer.clone(),
+        old_pointer: ou.pointer.clone(),
+        subject,
+        message: "Request $schema_text on $verb ${op.path} tightened validation constraints: $change_text; clients that send values accepted before can now fail validation. Run `bloodoas fix` to restore the base constraints.",
+    })
+}
+
+priv fn check_request_body_nullable_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    if ou.response_code != "" { return }
+    if !is_nested_schema_root(prefix) { return }
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    if !allows_null(old_node) || allows_null(new_node) { return }
+    let verb = method_upper(op.method)
+    let schema_text = "property '$prefix'"
+    let subject = "$verb ${op.path} request $schema_text is no longer nullable"
+    findings.push(Finding {
+        rule: "request-body-nullable-changed",
+        severity: .Error,
+        path: op.path.clone(),
+        old_path: op.old_path.clone(),
+        method: op.method.clone(),
+        response_code: "",
+        field: prefix.clone(),
+        pointer: nu.pointer.clone(),
+        old_pointer: ou.pointer.clone(),
+        subject,
+        message: "Request $schema_text on $verb ${op.path} allowed null before but no longer does; clients that send null will break. Run `bloodoas fix` to allow null again.",
+    })
+}
+
+priv fn check_response_body_nullable_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    if ou.response_code == "" { return }
+    if !is_nested_schema_root(prefix) { return }
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    if allows_null(old_node) || !allows_null(new_node) { return }
+    let verb = method_upper(op.method)
+    let schema_text = "property '$prefix'"
+    let subject = "$verb ${op.path} response ${ou.response_code} $schema_text became nullable"
+    findings.push(Finding {
+        rule: "response-body-became-nullable",
+        severity: .Error,
+        path: op.path.clone(),
+        old_path: op.old_path.clone(),
+        method: op.method.clone(),
+        response_code: ou.response_code.clone(),
+        field: prefix.clone(),
+        pointer: nu.pointer.clone(),
+        old_pointer: ou.pointer.clone(),
+        subject,
+        message: "Response $schema_text of $verb ${op.path} (${ou.response_code}) can be null now but could not before; clients that assume a non-null value can break. Run `bloodoas fix` to disallow null again.",
+    })
+}
+
+priv fn check_response_additional_properties_widened(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    if ou.response_code == "" { return }
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    let old_opt = map_lookup(old_node, "additionalProperties")
+    let old_v = match old_opt {
+        .Some(v) => v,
+        .None => return,
+    }
+    if !is_restrictive_additional(old_v) { return }
+    let old_forbids = match old_v {
+        .Bool { b } => !b,
+        _ => false,
+    }
+    let widened = match map_lookup(new_node, "additionalProperties") {
+        .None => true,
+        .Some(nv) => {
+            if !is_restrictive_additional(nv) {
+                true
+            } else if old_forbids {
+                match nv {
+                    .Map { entries } => entries.len() > 0,
+                    _ => false,
+                }
+            } else {
+                false
+            }
+        },
+    }
+    if !widened { return }
+    let verb = method_upper(op.method)
+    let subject = if prefix.len() == 0 {
+        "$verb ${op.path} response ${ou.response_code} schema widens additionalProperties"
+    } else {
+        "$verb ${op.path} response ${ou.response_code} property '$prefix' widens additionalProperties"
+    }
+    let where_text = if prefix.len() == 0 { "Response schema" } else { "Response property '$prefix'" }
+    findings.push(Finding {
+        rule: "response-additional-properties-widened",
+        severity: .Error,
+        path: op.path.clone(),
+        old_path: op.old_path.clone(),
+        method: op.method.clone(),
+        response_code: ou.response_code.clone(),
+        field: "additionalProperties",
+        pointer: nu.pointer.clone(),
+        old_pointer: ou.pointer.clone(),
+        subject,
+        message: "$where_text of $verb ${op.path} (${ou.response_code}) allows more additional properties than the base spec; clients with strict models or validators can break. Run `bloodoas fix` to restore the base setting.",
+    })
 }
 
 priv fn check_response_nullable_pair(
@@ -2664,6 +3034,43 @@ priv fn check_parameter_constraint_tightened(old: Value, new: Value, ops: Vec<Op
     }
 }
 
+priv fn check_parameter_nullable_changed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let old_params = collect_parameters(old, op.old_path, op.method)
+        let new_params = collect_parameters(new, op.path, op.method)
+        for prev in old_params {
+            let found = find_param(new_params, prev.name, prev.location)
+            if found is .Some(np) {
+                let old_ptr_opt = param_schema_ptr(old, prev.pointer)
+                let new_ptr_opt = param_schema_ptr(new, np.pointer)
+                if old_ptr_opt is .Some(old_ptr) {
+                    if new_ptr_opt is .Some(new_ptr) {
+                        let old_node = pointer_view(old, old_ptr) ?? .Null
+                        let new_node = pointer_view(new, new_ptr) ?? .Null
+                        if allows_null(old_node) && !allows_null(new_node) {
+                            let verb = method_upper(op.method)
+                            let subject = "$verb ${op.path} parameter '${prev.name}' (${prev.location}) is no longer nullable"
+                            findings.push(Finding {
+                                rule: "parameter-nullable-changed",
+                                severity: .Error,
+                                path: op.path.clone(),
+                                old_path: op.old_path.clone(),
+                                method: op.method.clone(),
+                                response_code: "",
+                                field: prev.name.clone(),
+                                pointer: new_ptr.clone(),
+                                old_pointer: old_ptr.clone(),
+                                subject,
+                                message: "Parameter '${prev.name}' (${prev.location}) of $verb ${op.path} allowed null before but no longer does; clients that send null will break. Run `bloodoas fix` to allow null again.",
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 priv fn check_request_body_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     for op in ops {
         let old_rb_raw_ptr = "${operation_pointer(op.old_path, op.method)}/requestBody"
@@ -2707,6 +3114,54 @@ priv fn fix_union_branch_removed(old: Value, move cur: Value, old_ptr: str, targ
     }
     list.push(old_branch)
     pointer_set(cur, target_ptr, .Seq { items: list })
+}
+
+priv fn pointer_parent(pointer: str) -> str {
+    let bs = std.bytes.of_str(pointer)
+    let i = bs.len()
+    while i > 0 {
+        i -= 1
+        if bs[i] == '/' {
+            if i == 0 { return "" }
+            return pointer[0..i]
+        }
+    }
+    ""
+}
+
+priv fn parse_u64_text(text: str) -> Option<u64> {
+    if text.len() == 0 { return .None }
+    let bs = std.bytes.of_str(text)
+    let n: u64 = 0
+    for b in bs {
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - 48).to_u64()
+    }
+    .Some(n)
+}
+
+priv fn fix_union_branch_added(move cur: Value, branch_ptr: str) -> Value {
+    let array_ptr = pointer_parent(branch_ptr)
+    let segs = pointer_segments(branch_ptr)
+    if segs.len() == 0 { return cur }
+    let idx_opt = parse_u64_text(segs[segs.len() - 1])
+    if idx_opt is .None { return cur }
+    let idx = match idx_opt {
+        .Some(v) => v,
+        .None => return cur,
+    }
+    let arr_opt = pointer_view(cur, array_ptr)
+    if arr_opt is .None { return cur }
+    let arr = arr_opt ?? .Null
+    if arr is .Seq { items } {
+        if idx >= items.len() { return cur }
+        let out: Vec<Value> = []
+        for i in 0..items.len() {
+            if i != idx { out.push(items[i].clone()) }
+        }
+        return pointer_set(cur, array_ptr, .Seq { items: out })
+    }
+    cur
 }
 
 // ---------------------------------------------------------------------------
@@ -3500,6 +3955,28 @@ priv fn check_response_header_details(old: Value, new: Value, ops: Vec<OpRef>, m
                                         })
                                     }
                                 }
+                                let changes = loosened_constraints(old_schema, new_schema)
+                                if changes.len() > 0 {
+                                    let labels: Vec<str> = []
+                                    for c in changes {
+                                        labels.push(c.label.clone())
+                                    }
+                                    let change_text = std.text.join(labels, ", ")
+                                    let subject = "$verb ${op.path} response ${re.key} header '${h.key}' constraints loosened: $change_text"
+                                    findings.push(Finding {
+                                        rule: "response-header-constraint-loosened",
+                                        severity: .Error,
+                                        path: op.path.clone(),
+                                        old_path: op.old_path.clone(),
+                                        method: op.method.clone(),
+                                        response_code: re.key.clone(),
+                                        field: h.key.clone(),
+                                        pointer: new_schema_ptr.clone(),
+                                        old_pointer: old_schema_ptr.clone(),
+                                        subject,
+                                        message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) relaxes validation constraints: $change_text; servers can now send values clients were told to reject. Run `bloodoas fix` to restore the base constraints.",
+                                    })
+                                }
                             }
                         }
                         if bool_field(old_h, "required") && !bool_field(new_h, "required") {
@@ -3896,11 +4373,11 @@ priv fn compare_root_type_nodes(
     if !(old_node is .Map { .. }) || !(new_node is .Map { .. }) { return }
     let old_type = str_or_empty(map_lookup(old_node, "type") ?? .Null)
     let new_type = str_or_empty(map_lookup(new_node, "type") ?? .Null)
+    let verb = method_upper(op.method)
+    let where_text = if code.len() == 0 { "request" } else { "response ${code}" }
+    let schema_text = if level == 0 { "schema" } else { "schema items" }
+    let field = if level == 0 { "" } else { "items" }
     if old_type.len() > 0 && new_type.len() > 0 && old_type != new_type {
-        let verb = method_upper(op.method)
-        let where_text = if code.len() == 0 { "request" } else { "response ${code}" }
-        let schema_text = if level == 0 { "schema" } else { "schema items" }
-        let field = if level == 0 { "" } else { "items" }
         let subject = "$verb ${op.path} $where_text $schema_text type changed ($old_type -> $new_type)"
         findings.push(Finding {
             rule: "schema-type-changed",
@@ -3909,13 +4386,92 @@ priv fn compare_root_type_nodes(
             old_path: op.old_path.clone(),
             method: op.method.clone(),
             response_code: code.clone(),
-            field,
+            field: field.clone(),
             pointer: new_ptr.clone(),
             old_pointer: old_ptr.clone(),
             subject,
             message: "The $schema_text of $verb ${op.path} ($where_text) changed type from $old_type to $new_type; clients built for the old shape can break. Run `bloodoas fix` to restore it.",
         })
         return
+    }
+    if code.len() == 0 {
+        let changes = tightened_constraints(old_node, new_node)
+        if changes.len() > 0 {
+            let labels: Vec<str> = []
+            for c in changes {
+                labels.push(c.label.clone())
+            }
+            let change_text = std.text.join(labels, ", ")
+            let subject = "$verb ${op.path} request $schema_text constraints tightened: $change_text"
+            findings.push(Finding {
+                rule: "request-body-constraint-tightened",
+                severity: .Error,
+                path: op.path.clone(),
+                old_path: op.old_path.clone(),
+                method: op.method.clone(),
+                response_code: "",
+                field: field.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Request $schema_text of $verb ${op.path} tightened validation constraints: $change_text; clients that send values accepted before can now fail validation. Run `bloodoas fix` to restore the base constraints.",
+            })
+        }
+        if allows_null(old_node) && !allows_null(new_node) {
+            let subject = "$verb ${op.path} request $schema_text is no longer nullable"
+            findings.push(Finding {
+                rule: "request-body-nullable-changed",
+                severity: .Error,
+                path: op.path.clone(),
+                old_path: op.old_path.clone(),
+                method: op.method.clone(),
+                response_code: "",
+                field: field.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Request $schema_text of $verb ${op.path} allowed null before but no longer does; clients that send null will break. Run `bloodoas fix` to allow null again.",
+            })
+        }
+    } else {
+        let changes = loosened_constraints(old_node, new_node)
+        if changes.len() > 0 {
+            let labels: Vec<str> = []
+            for c in changes {
+                labels.push(c.label.clone())
+            }
+            let change_text = std.text.join(labels, ", ")
+            let subject = "$verb ${op.path} response ${code} $schema_text constraints loosened: $change_text"
+            findings.push(Finding {
+                rule: "response-body-constraint-loosened",
+                severity: .Error,
+                path: op.path.clone(),
+                old_path: op.old_path.clone(),
+                method: op.method.clone(),
+                response_code: code.clone(),
+                field: field.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Response $schema_text of $verb ${op.path} (${code}) relaxes validation constraints: $change_text; servers can now return values clients were told to reject. Run `bloodoas fix` to restore the base constraints.",
+            })
+        }
+        if !allows_null(old_node) && allows_null(new_node) {
+            let subject = "$verb ${op.path} response ${code} $schema_text became nullable"
+            findings.push(Finding {
+                rule: "response-body-became-nullable",
+                severity: .Error,
+                path: op.path.clone(),
+                old_path: op.old_path.clone(),
+                method: op.method.clone(),
+                response_code: code.clone(),
+                field: field.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Response $schema_text of $verb ${op.path} (${code}) can be null now but could not before; clients that assume a non-null value can break. Run `bloodoas fix` to disallow null again.",
+            })
+        }
     }
     if old_type == "array" && new_type == "array" {
         let old_items_opt = items_schema_ptr(old, old_ptr)
@@ -4307,7 +4863,55 @@ priv fn loosened_constraints(old_node: Value, new_node: Value) -> Vec<Constraint
     if ex_max is .Some(c) { out.push(c) }
     let mult = loosened_multiple_of_change(old_node, new_node)
     if mult is .Some(c) { out.push(c) }
+    let min_items = loosened_bound_change(old_node, new_node, "minItems", true)
+    if min_items is .Some(c) { out.push(c) }
+    let max_items = loosened_bound_change(old_node, new_node, "maxItems", false)
+    if max_items is .Some(c) { out.push(c) }
+    let min_props = loosened_bound_change(old_node, new_node, "minProperties", true)
+    if min_props is .Some(c) { out.push(c) }
+    let max_props = loosened_bound_change(old_node, new_node, "maxProperties", false)
+    if max_props is .Some(c) { out.push(c) }
+    let unique = loosened_unique_items_change(old_node, new_node)
+    if unique is .Some(c) { out.push(c) }
     out
+}
+
+priv fn check_response_body_constraint_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    if ou.response_code == "" { return }
+    if !is_nested_schema_root(prefix) { return }
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    let changes = loosened_constraints(old_node, new_node)
+    if changes.len() == 0 { return }
+    let labels: Vec<str> = []
+    for c in changes {
+        labels.push(c.label.clone())
+    }
+    let change_text = std.text.join(labels, ", ")
+    let verb = method_upper(op.method)
+    let schema_text = "property '$prefix'"
+    let subject = "$verb ${op.path} response ${ou.response_code} $schema_text constraints loosened: $change_text"
+    findings.push(Finding {
+        rule: "response-body-constraint-loosened",
+        severity: .Error,
+        path: op.path.clone(),
+        old_path: op.old_path.clone(),
+        method: op.method.clone(),
+        response_code: ou.response_code.clone(),
+        field: prefix.clone(),
+        pointer: nu.pointer.clone(),
+        old_pointer: ou.pointer.clone(),
+        subject,
+        message: "Response $schema_text of $verb ${op.path} (${ou.response_code}) relaxes validation constraints: $change_text; servers can now return values clients were told to reject. Run `bloodoas fix` to restore the base constraints.",
+    })
 }
 
 priv fn check_response_constraint_pair(

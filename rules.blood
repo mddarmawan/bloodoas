@@ -130,6 +130,14 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_response_header_enum_widened(),
         rule_response_property_constraint_loosened(),
         rule_media_type_schema_removed(),
+        rule_request_body_constraint_tightened(),
+        rule_response_body_constraint_loosened(),
+        rule_response_additional_properties_widened(),
+        rule_response_header_constraint_loosened(),
+        rule_union_branch_added(),
+        rule_response_body_became_nullable(),
+        rule_request_body_nullable_changed(),
+        rule_parameter_nullable_changed(),
     ]
 }
 
@@ -1388,5 +1396,189 @@ priv fn rule_media_type_schema_removed() -> RuleInfo {
         why: "Without a schema the body shape is undocumented, so generated clients lose typed serialization and decoding for that media type and the contract becomes ambiguous.",
         fix: "`bloodoas fix` restores the base spec's schema into the media type entry in the revision.",
         example: example_media_type_schema_removed(),
+    }
+}
+
+priv fn example_request_body_constraint_tightened() -> str {
+    std.text.join([
+        "base spec:",
+        "  POST /search requestBody schema: { type: string, minLength: 1 }",
+        "revision:",
+        "  POST /search requestBody schema: { type: string, minLength: 3, maxLength: 50 }",
+        "",
+        "result: POST /search request schema constraints tightened: minLength 1 -> 3, maxLength (unset) -> 50 (breaking).",
+    ], "\n")
+}
+
+priv fn rule_request_body_constraint_tightened() -> RuleInfo {
+    RuleInfo {
+        id: "request-body-constraint-tightened",
+        title: "Request body constraint tightened",
+        severity: .Error,
+        what: "A request body schema root, array item schema or union branch schema gains or narrows a `pattern`, length, numeric, `multipleOf`, array or object bound, or `uniqueItems` constraint compared with the base spec.",
+        why: "Clients that send requests valid under the base schema can now fail validation, because the server rejects values outside the tighter bounds.",
+        fix: "`bloodoas fix` restores the base constraints on that schema root, removing constraints added only in the revision.",
+        example: example_request_body_constraint_tightened(),
+    }
+}
+
+priv fn example_response_body_constraint_loosened() -> str {
+    std.text.join([
+        "base spec:",
+        "  GET /score response 200 schema: { type: integer, minimum: 10, maximum: 100 }",
+        "revision:",
+        "  GET /score response 200 schema: { type: integer, minimum: 5, maximum: 200 }",
+        "",
+        "result: GET /score response 200 schema constraints loosened: minimum 10 -> 5, maximum 100 -> 200 (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_body_constraint_loosened() -> RuleInfo {
+    RuleInfo {
+        id: "response-body-constraint-loosened",
+        title: "Response body constraint loosened",
+        severity: .Error,
+        what: "A response body schema root, array item schema or union branch schema drops or widens a `pattern`, length, numeric, `multipleOf`, array or object bound, or `uniqueItems` constraint compared with the base spec.",
+        why: "Servers can now return values outside the documented shape. Clients that validate responses or format fields according to the old constraints can reject or mishandle the new data.",
+        fix: "`bloodoas fix` restores the base constraints on that response schema root.",
+        example: example_response_body_constraint_loosened(),
+    }
+}
+
+priv fn example_response_additional_properties_widened() -> str {
+    std.text.join([
+        "base spec:",
+        "  GET /order response 200 schema: { type: object, additionalProperties: false }",
+        "revision:",
+        "  GET /order response 200 schema: { type: object, additionalProperties: true }",
+        "",
+        "result: GET /order response 200 schema widens additionalProperties (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_additional_properties_widened() -> RuleInfo {
+    RuleInfo {
+        id: "response-additional-properties-widened",
+        title: "Response additionalProperties widened",
+        severity: .Error,
+        what: "A response schema root or nested object schema permits additional properties that the base spec forbade or constrained.",
+        why: "Strict response validators and generated models built for a closed or constrained object can reject or mis-handle the new unknown fields.",
+        fix: "`bloodoas fix` restores the base spec's `additionalProperties` setting on the response schema.",
+        example: example_response_additional_properties_widened(),
+    }
+}
+
+priv fn example_response_header_constraint_loosened() -> str {
+    std.text.join([
+        "base spec:",
+        "  response header X-Limit schema: { type: integer, minimum: 1, maximum: 100 }",
+        "revision:",
+        "  response header X-Limit schema: { type: integer, minimum: 0 }",
+        "",
+        "result: GET /items response 200 header 'X-Limit' constraints loosened: minimum 1 -> 0, maximum 100 -> (unset) (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_header_constraint_loosened() -> RuleInfo {
+    RuleInfo {
+        id: "response-header-constraint-loosened",
+        title: "Response header constraint loosened",
+        severity: .Error,
+        what: "A response header schema drops or widens a `pattern`, length, numeric, `multipleOf`, array or object bound, or `uniqueItems` constraint compared with the base spec.",
+        why: "Clients that parse or validate response headers using the old bounds can reject or mishandle values the server can now send.",
+        fix: "`bloodoas fix` restores the base constraints on the response header schema.",
+        example: example_response_header_constraint_loosened(),
+    }
+}
+
+priv fn example_union_branch_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  response 200 schema oneOf: [Cat, Dog]",
+        "revision:",
+        "  response 200 schema oneOf: [Cat, Dog, Bird]",
+        "",
+        "result: GET /pets response 200 schema oneOf branch 'bird' added (breaking).",
+    ], "\n")
+}
+
+priv fn rule_union_branch_added() -> RuleInfo {
+    RuleInfo {
+        id: "union-branch-added",
+        title: "Union branch added",
+        severity: .Error,
+        what: "A `oneOf` or `anyOf` union in a response body schema gains a branch the base spec did not define.",
+        why: "Clients generated from the base variants can fail to decode or validate the new response shape. Request branch additions widen accepted input and are not reported.",
+        fix: "`bloodoas fix` removes the added branch from the response union in the revision.",
+        example: example_union_branch_added(),
+    }
+}
+
+priv fn example_response_body_became_nullable() -> str {
+    std.text.join([
+        "base spec:",
+        "  GET /status response 200 schema: { type: string }",
+        "revision:",
+        "  GET /status response 200 schema: { type: string, nullable: true }",
+        "",
+        "result: GET /status response 200 schema became nullable (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_body_became_nullable() -> RuleInfo {
+    RuleInfo {
+        id: "response-body-became-nullable",
+        title: "Response body became nullable",
+        severity: .Error,
+        what: "A response body schema root or array item schema allows null in the revision but did not in the base spec.",
+        why: "Clients that assume the response body or array items are never null can crash or fail strict decoding when the server returns null.",
+        fix: "`bloodoas fix` restores the base `nullable` setting and `type` on the response body schema.",
+        example: example_response_body_became_nullable(),
+    }
+}
+
+priv fn example_request_body_nullable_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  POST /notes requestBody schema: { type: string, nullable: true }",
+        "revision:",
+        "  POST /notes requestBody schema: { type: string }",
+        "",
+        "result: POST /notes request schema is no longer nullable (breaking).",
+    ], "\n")
+}
+
+priv fn rule_request_body_nullable_changed() -> RuleInfo {
+    RuleInfo {
+        id: "request-body-nullable-changed",
+        title: "Request body nullable changed",
+        severity: .Error,
+        what: "A request body schema root or array item schema stops allowing null compared with the base spec.",
+        why: "Clients that send null for the body or array item now fail validation even though the base contract allowed it.",
+        fix: "`bloodoas fix` restores the base `nullable` setting and `type` on the request body schema.",
+        example: example_request_body_nullable_changed(),
+    }
+}
+
+priv fn example_parameter_nullable_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  query parameter cursor schema: { type: string, nullable: true }",
+        "revision:",
+        "  query parameter cursor schema: { type: string }",
+        "",
+        "result: GET /items parameter 'cursor' (query) is no longer nullable (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_nullable_changed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-nullable-changed",
+        title: "Parameter nullable changed",
+        severity: .Error,
+        what: "A query, header or cookie parameter schema stops allowing null compared with the base spec.",
+        why: "Clients that send null for the parameter now fail validation even though the base contract allowed it.",
+        fix: "`bloodoas fix` restores the base `nullable` setting and `type` on the parameter schema.",
+        example: example_parameter_nullable_changed(),
     }
 }

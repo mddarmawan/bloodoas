@@ -1,0 +1,119 @@
+openapi: 3.0.3
+info:
+  title: Body rules
+  version: 1.0.0
+paths:
+  /orders:
+    post:
+      summary: Create order
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            nullable: true
+        - name: tags
+          in: query
+          schema:
+            type: array
+            minItems: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              nullable: true
+              properties:
+                note:
+                  type: string
+      responses:
+        '200':
+          description: Order
+          headers:
+            X-Limit:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 100
+            X-Tags:
+              schema:
+                type: string
+                enum: [a, b]
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  total:
+                    type: integer
+                  items:
+                    type: array
+                    items:
+                      type: string
+                      minLength: 1
+  /search:
+    post:
+      summary: Search
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: string
+              minLength: 1
+      responses:
+        '200':
+          description: Results
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 2
+                maxItems: 10
+                uniqueItems: true
+                items:
+                  type: string
+  /score:
+    get:
+      summary: Score
+      responses:
+        '200':
+          description: Score
+          content:
+            application/json:
+              schema:
+                type: integer
+                minimum: 10
+                maximum: 100
+                multipleOf: 5
+  /pets:
+    get:
+      summary: Pets
+      responses:
+        '200':
+          description: Pets
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Cat'
+                  - $ref: '#/components/schemas/Dog'
+                discriminator:
+                  propertyName: type
+components:
+  schemas:
+    Cat:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [cat]
+    Dog:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [dog]
