@@ -1,0 +1,48 @@
+openapi: 3.0.3
+info:
+  title: Requests
+  version: 1.1.0
+paths:
+  /search:
+    post:
+      summary: Search
+      parameters:
+        - name: mode
+          in: query
+          schema:
+            type: string
+            enum: [fast, slow]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                status:
+                  type: string
+                  enum: [open, closed]
+                customer:
+                  type: object
+                  properties:
+                    tier:
+                      type: string
+                      enum: [free, paid]
+                    preferences:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        theme:
+                          type: string
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                    enum: [ok, error]

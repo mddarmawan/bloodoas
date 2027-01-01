@@ -104,6 +104,12 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_response_property_became_nullable(),
         rule_request_body_removed(),
         rule_union_branch_removed(),
+        rule_security_scheme_removed(),
+        rule_security_scheme_type_changed(),
+        rule_security_requirement_removed(),
+        rule_request_property_enum_added(),
+        rule_parameter_enum_added(),
+        rule_additional_properties_tightened(),
     ]
 }
 
@@ -735,5 +741,148 @@ priv fn rule_union_branch_removed() -> RuleInfo {
         why: "Clients that send or expect the removed variant no longer match the contract. Requests that used to validate can fail, and responses may omit a shape the client handles.",
         fix: "`bloodoas fix` appends the removed branch from the base spec back to the revision's `oneOf` or `anyOf` list.",
         example: example_union_branch_removed(),
+    }
+}
+
+priv fn example_security_scheme_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  components:",
+        "    securitySchemes:",
+        "      api_key: { type: apiKey, in: header, name: X-API-Key }",
+        "revision:",
+        "  components.securitySchemes has no api_key",
+        "",
+        "result: security scheme 'api_key' removed (breaking).",
+    ], "\n")
+}
+
+priv fn example_security_scheme_type_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  securitySchemes.api_key: { type: apiKey, in: header, name: X-API-Key }",
+        "revision:",
+        "  securitySchemes.api_key: { type: http, scheme: bearer }",
+        "",
+        "result: security scheme 'api_key' type changed (apiKey -> http) (breaking).",
+    ], "\n")
+}
+
+priv fn example_security_requirement_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  security:",
+        "    - api_key: []",
+        "    - oauth2: [read]",
+        "revision:",
+        "  security:",
+        "    - oauth2: [read]",
+        "",
+        "result: global security requirement removed: api_key (breaking).",
+    ], "\n")
+}
+
+priv fn example_request_property_enum_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  request property status: { type: string }",
+        "revision:",
+        "  request property status: { type: string, enum: [open, closed] }",
+        "",
+        "result: request property 'status' enum restriction added: open, closed (breaking).",
+    ], "\n")
+}
+
+priv fn example_parameter_enum_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameter status (query): { type: string }",
+        "revision:",
+        "  parameter status (query): { type: string, enum: [open, closed] }",
+        "",
+        "result: parameter 'status' (query) enum restriction added: open, closed (breaking).",
+    ], "\n")
+}
+
+priv fn example_additional_properties_tightened() -> str {
+    std.text.join([
+        "base spec:",
+        "  request body schema: { type: object, properties: { name: { type: string } } }",
+        "revision:",
+        "  request body schema adds additionalProperties: false",
+        "",
+        "result: request body schema tightens additionalProperties (breaking).",
+    ], "\n")
+}
+
+priv fn rule_security_scheme_removed() -> RuleInfo {
+    RuleInfo {
+        id: "security-scheme-removed",
+        title: "Security scheme removed",
+        severity: .Error,
+        what: "A named security scheme in `components.securitySchemes` that the base spec references is missing from the revision.",
+        why: "Clients that authenticate with the removed scheme no longer have a working way to send credentials, and generated SDKs lose the authentication setup.",
+        fix: "`bloodoas fix` restores the full security scheme definition from the base spec.",
+        example: example_security_scheme_removed(),
+    }
+}
+
+priv fn rule_security_scheme_type_changed() -> RuleInfo {
+    RuleInfo {
+        id: "security-scheme-type-changed",
+        title: "Security scheme type changed",
+        severity: .Error,
+        what: "A referenced security scheme keeps its name but its `type` differs from the base spec, for example `apiKey` becoming `http`.",
+        why: "Clients build authentication around the scheme type. Changing it breaks credential placement and signing logic.",
+        fix: "`bloodoas fix` restores the full security scheme definition from the base spec.",
+        example: example_security_scheme_type_changed(),
+    }
+}
+
+priv fn rule_security_requirement_removed() -> RuleInfo {
+    RuleInfo {
+        id: "security-requirement-removed",
+        title: "Security requirement removed",
+        severity: .Error,
+        what: "A global or operation-level security alternative from the base spec is no longer accepted, or anonymous access is removed where the base spec allowed it. Requirement objects are compared by scheme and scope containment.",
+        why: "Clients configured for the removed credentials now get 401 or 403 responses, and public callers lose access when authentication becomes mandatory.",
+        fix: "`bloodoas fix` restores the previous global or operation-level `security` value from the base spec.",
+        example: example_security_requirement_removed(),
+    }
+}
+
+priv fn rule_request_property_enum_added() -> RuleInfo {
+    RuleInfo {
+        id: "request-property-enum-added",
+        title: "Enum restriction added to request property",
+        severity: .Error,
+        what: "A request property had no `enum` in the base spec and gains one in the revision.",
+        why: "Without an enum, any value of the property type is accepted. Clients that send other values now get validation errors.",
+        fix: "`bloodoas fix` removes the added `enum` from the request property.",
+        example: example_request_property_enum_added(),
+    }
+}
+
+priv fn rule_parameter_enum_added() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-enum-added",
+        title: "Enum restriction added to parameter",
+        severity: .Error,
+        what: "A parameter schema had no `enum` in the base spec and gains one in the revision.",
+        why: "Clients that send other values in the query string, path, header or cookie now get validation errors.",
+        fix: "`bloodoas fix` removes the added `enum` from the parameter schema.",
+        example: example_parameter_enum_added(),
+    }
+}
+
+priv fn rule_additional_properties_tightened() -> RuleInfo {
+    RuleInfo {
+        id: "additional-properties-tightened",
+        title: "Request schema tightens additionalProperties",
+        severity: .Error,
+        what: "A request body schema, at the top level or on a nested object property, gains `additionalProperties: false` or a schema where the base spec allowed extra properties.",
+        why: "Clients that send extra fields accepted before can now fail validation, which often breaks forward-compatible clients and SDKs.",
+        fix: "`bloodoas fix` restores the base spec's `additionalProperties` value, or removes the key when the base spec had none.",
+        example: example_additional_properties_tightened(),
     }
 }

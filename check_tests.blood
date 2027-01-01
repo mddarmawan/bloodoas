@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 24
+    assert all.len() == 30
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -1209,4 +1209,229 @@ test "recursive schema refs are walked once without looping" {
     assert result.applied.len() == 1
     assert check_specs(old, result.fixed).len() == 0
     assert check_specs(old, old).len() == 0
+}
+
+test "security revision trips scheme and requirement rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/security-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/security-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 4
+
+        assert findings[0].rule == "security-scheme-removed"
+        assert findings[0].field == "api_key"
+        assert findings[0].subject == "security scheme 'api_key' removed"
+        assert findings[0].pointer == "/components/securitySchemes/api_key"
+
+        assert findings[1].rule == "security-scheme-type-changed"
+        assert findings[1].field == "oauth2"
+        assert findings[1].subject == "security scheme 'oauth2' type changed (oauth2 -> http)"
+
+        assert findings[2].rule == "security-requirement-removed"
+        assert findings[2].path == ""
+        assert findings[2].subject == "global security requirement removed: api_key"
+
+        assert findings[3].rule == "security-requirement-removed"
+        assert findings[3].path == "/admin"
+        assert findings[3].method == "get"
+        assert findings[3].subject == "GET /admin security requirement removed: api_key"
+    }
+}
+
+test "fix restores referenced security schemes and requirements" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/security-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/security-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 4
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let schemes = pointer_get(reparsed, "/components/securitySchemes") ?? .Null
+        assert map_has(schemes, "api_key")
+        assert map_has(schemes, "bearer") == false
+        let oauth2 = pointer_get(reparsed, "/components/securitySchemes/oauth2") ?? .Null
+        assert map_get(oauth2, "type") == .Some(.Str { s: "oauth2" })
+
+        let global_security = map_get(reparsed, "security") ?? .Null
+        assert seq_count(global_security) == 2
+
+        let admin_security = pointer_get(reparsed, "/paths/~1admin/get/security") ?? .Null
+        let first = pointer_get(admin_security, "/0") ?? .Null
+        assert map_has(first, "api_key")
+    }
+}
+
+test "identical security specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/security-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/security-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "security scope tightening and anonymous removal are breaking" {
+    let old = parse_document(std.text.join([
+        "security:",
+        "  - oauth2: [read]",
+        "paths:",
+        "  /items:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "security:",
+        "  - oauth2: [read, write]",
+        "paths:",
+        "  /items:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "security-requirement-removed"
+    assert findings[0].subject == "global security requirement removed: oauth2[read]"
+    let fixed = fix_specs(old, new)
+    assert fixed.applied.len() == 1
+    assert check_specs(old, fixed.fixed).len() == 0
+
+    let public = parse_document(std.text.join([
+        "paths:",
+        "  /items:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    let locked = parse_document(std.text.join([
+        "security:",
+        "  - api_key: []",
+        "paths:",
+        "  /items:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    let locked_findings = check_specs(public, locked)
+    assert locked_findings.len() == 1
+    assert locked_findings[0].subject == "global security requirement removed: anonymous access"
+    let fixed_locked = fix_specs(public, locked)
+    assert fixed_locked.applied.len() == 1
+    assert check_specs(public, fixed_locked.fixed).len() == 0
+}
+
+test "constraints revision trips enum and additionalProperties rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/constraints-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/constraints-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 5
+
+        assert findings[0].rule == "request-property-enum-added"
+        assert findings[0].field == "status"
+        assert findings[0].subject == "POST /search request property 'status' enum restriction added: open, closed"
+
+        assert findings[1].rule == "request-property-enum-added"
+        assert findings[1].field == "tier"
+        assert findings[1].subject == "POST /search request property 'customer.tier' enum restriction added: free, paid"
+
+        assert findings[2].rule == "additional-properties-tightened"
+        assert findings[2].field == "additionalProperties"
+        assert findings[2].subject == "POST /search request body schema tightens additionalProperties"
+
+        assert findings[3].rule == "additional-properties-tightened"
+        assert findings[3].subject == "POST /search request property 'customer.preferences' tightens additionalProperties"
+
+        assert findings[4].rule == "parameter-enum-added"
+        assert findings[4].field == "mode"
+        assert findings[4].subject == "POST /search parameter 'mode' (query) enum restriction added: fast, slow"
+    }
+}
+
+test "fix repairs enum and additionalProperties findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/constraints-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/constraints-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 5
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let status = pointer_get(reparsed, "/paths/~1search/post/requestBody/content/application~1json/schema/properties/status") ?? .Null
+        assert map_get(status, "enum") is .None
+        let tier = pointer_get(reparsed, "/paths/~1search/post/requestBody/content/application~1json/schema/properties/customer/properties/tier") ?? .Null
+        assert map_get(tier, "enum") is .None
+        let root_schema = pointer_get(reparsed, "/paths/~1search/post/requestBody/content/application~1json/schema") ?? .Null
+        assert map_get(root_schema, "additionalProperties") == .Some(.Bool { b: true })
+        let prefs = pointer_get(reparsed, "/paths/~1search/post/requestBody/content/application~1json/schema/properties/customer/properties/preferences") ?? .Null
+        assert map_get(prefs, "additionalProperties") is .None
+        let mode = pointer_get(reparsed, "/paths/~1search/post/parameters/0/schema") ?? .Null
+        assert map_get(mode, "enum") is .None
+        let result_prop = pointer_get(reparsed, "/paths/~1search/post/responses/200/content/application~1json/schema/properties/result") ?? .Null
+        let result_enum = enum_items(map_get(result_prop, "enum") ?? .Null)
+        assert result_enum.len() == 2
+        assert enum_has(result_enum, .Str { s: "ok" })
+        assert enum_has(result_enum, .Str { s: "error" })
+    }
+}
+
+test "identical constraints specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/constraints-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/constraints-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "parameter content schemas are checked and fixed" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      parameters:",
+        "        - name: payload",
+        "          in: query",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: string",
+        "                enum: [a, b]",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      parameters:",
+        "        - name: payload",
+        "          in: query",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: integer",
+        "                enum: [a]",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 2
+    let has_enum_rule = false
+    let has_type_rule = false
+    for f in findings {
+        if f.rule == "parameter-enum-values-removed" { has_enum_rule = true }
+        if f.rule == "parameter-type-changed" { has_type_rule = true }
+    }
+    assert has_enum_rule && has_type_rule
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 2
+    assert check_specs(old, result.fixed).len() == 0
+    let schema_node = pointer_get(result.fixed, "/paths/~1x/get/parameters/0/content/application~1json/schema") ?? .Null
+    assert map_get(schema_node, "type") == .Some(.Str { s: "string" })
+    assert enum_items(map_get(schema_node, "enum") ?? .Null).len() == 2
 }

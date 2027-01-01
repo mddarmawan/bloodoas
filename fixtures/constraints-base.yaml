@@ -1,0 +1,43 @@
+openapi: 3.0.3
+info:
+  title: Requests
+  version: 1.0.0
+paths:
+  /search:
+    post:
+      summary: Search
+      parameters:
+        - name: mode
+          in: query
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              properties:
+                status:
+                  type: string
+                customer:
+                  type: object
+                  properties:
+                    tier:
+                      type: string
+                    preferences:
+                      type: object
+                      properties:
+                        theme:
+                          type: string
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
