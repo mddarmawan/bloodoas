@@ -10,9 +10,13 @@ export PATH="$HOME/.blood/bin:$PATH"
 scripts/diff/run.sh
 ```
 
+`scripts/diff/run.sh` first runs the normalization unit tests
+(`python3 scripts/diff/test_normalize.py`), then invokes the harness.
+
 Equivalent direct invocation:
 
 ```sh
+python3 scripts/diff/test_normalize.py
 python3 scripts/diff/run.py
 ```
 
@@ -59,12 +63,23 @@ Public specs are pinned by commit and SHA-256 in `run.py`:
 - Stripe API, large OpenAPI 3.0 JSON spec (same upstream family as `bench/run.sh`).
 
 Each public base gets the deterministic mutations in `mutations.py`:
-`op-removed`, `response-property-removed`, `response-enum-removed`,
-`response-type-changed`, `request-required-added`, and `parameter-required-added`.
-A mutation that has no applicable target in a spec is recorded as not applicable
-instead of fabricating a revision. Exact URLs, commit hashes, sizes, SHA-256
-digests, revision descriptions, and counts are recorded in `docs/DIFFERENTIAL.md`
-on each run.
+
+- `op-removed`, `response-property-removed`, `response-enum-removed`,
+  `response-type-changed`, `request-required-added`, `parameter-required-added`;
+- `security-scheme-removed`, `response-header-removed`,
+  `response-union-branch-removed`, `nested-response-property-removed`,
+  `parameter-serialization-changed`, `request-property-enum-added`,
+  `request-additional-properties-tightened`, `request-body-constraint-tightened`,
+  `response-body-constraint-loosened`, `request-property-read-only-added`,
+  `response-property-write-only-added`, `response-header-type-changed`,
+  `request-media-type-removed`, `response-content-schema-removed`.
+
+Mutations discover their target dynamically in document order, resolve and clone
+local `$ref` targets before editing, and validate every generated revision before
+writing it. A mutation that has no applicable target in a spec is recorded as not
+applicable instead of fabricating a revision. Exact URLs, commit hashes, sizes,
+SHA-256 digests, revision descriptions, applicability, and per-mutation counts
+are recorded in `docs/DIFFERENTIAL.md` on each run.
 
 ## Matching and classification
 
@@ -98,3 +113,8 @@ id. Unmatched BloodOAS findings are classified as:
   level or intentionally only breaks on a narrower case;
 - `bloodoas-extra-rule`: no equivalent oasdiff breaking check;
 - `needs-review`: unexpected and worth investigating.
+
+`test_normalize.py` covers the oasdiff-to-BloodOAS mappings for the 0.20.0 body,
+header, union and nullability rules, including response body constraint findings
+whose oasdiff text omits the status code, and checks that genuinely different
+changes still remain unmatched.
