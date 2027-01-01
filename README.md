@@ -14,7 +14,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 3.2 ms and the 8.3 MB Stripe spec in 355 ms, uses 77.0 MB peak memory and ships as a 1.02 MB binary: 4.0x, 4.1x, 8.1x and 37x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 4.9 ms and the 8.3 MB Stripe spec in 404 ms, uses 78.5 MB peak memory and ships as a 1.06 MB binary: 2.7x, 3.8x, 9.1x and 36x better than oasdiff.">
   </picture>
 </p>
 
@@ -24,11 +24,11 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.15.0).** Twenty-four rules, `check` / `explain` / `fix` / `bless` / `rules`
+> **Status: early (0.16.0).** Thirty rules, `check` / `explain` / `fix` / `bless` / `rules`
 > commands, specs from files or git refs, multi-file specs with external `$ref` bundling, `allOf`
 > schema composition, path template normalization, a policy file, `bloodoas.bless.yaml` for
 > accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown output, PR comments from the
-> GitHub Action, curl, Homebrew and npm (WASM) installs, a browser playground, 86 tests, and a
+> GitHub Action, curl, Homebrew and npm (WASM) installs, a browser playground, 94 tests, and a
 > reproducible benchmark against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what
 > is not here yet.
 
@@ -64,7 +64,7 @@ Mature tools already report breaking changes (`oasdiff`, `openapi-changes`, `ope
 |---|---|
 | **Detect** | Focused rules with zero-config defaults and a repo-local policy file |
 | **Explain** | `bloodoas explain <rule>` says what changed, why clients break and how to fix it, with an example |
-| **Fix** | `bloodoas fix` rewrites the *revision* so it stays backward-compatible: restores removed operations, path parameters, responses, response headers, request bodies and properties, makes newly required request fields optional again, and reverts changed types, formats and constraints |
+| **Fix** | `bloodoas fix` rewrites the *revision* so it stays backward-compatible: restores removed operations, path parameters, responses, response headers, request bodies, properties, security schemes and security requirements, makes newly required request fields optional again, and reverts changed types, formats, constraints, enum restrictions and `additionalProperties` |
 | **Stay offline** | One static binary, no runtime, no network calls, no telemetry |
 
 ## How it stacks up
@@ -75,10 +75,10 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | | **BloodOAS** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
-| **Binary size** | **1.02 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **3.2 ms** | 12.8 ms | 28.0 ms |
-| **Stripe spec, 8.3 MB (median)** | **355 ms** | 1465 ms | 680 ms |
-| **Peak memory on Stripe** | **77.0 MB** | 621 MB | 650 MB |
+| **Binary size** | **1.06 MB** | 37.9 MB | 56.3 MB |
+| **Petstore fixture (median)** | **4.9 ms** | 13.2 ms | 29.0 ms |
+| **Stripe spec, 8.3 MB (median)** | **404 ms** | 1517 ms | 719 ms |
+| **Peak memory on Stripe** | **78.5 MB** | 714 MB | 628 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -98,10 +98,10 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | BloodOAS | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **3.2 ms** | 12.8 ms | 28.0 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **354.6 ms** | 1464.9 ms | 679.7 ms |
-| Stripe, peak RSS | **77.0 MB** | 621.0 MB | 649.9 MB |
-| Binary size | **1.02 MB** | 37.88 MB | 56.34 MB |
+| Petstore fixture (1 KB, 4 operations), median | **4.9 ms** | 13.2 ms | 29.0 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **404.3 ms** | 1516.7 ms | 718.7 ms |
+| Stripe, peak RSS | **78.5 MB** | 714.4 MB | 628.2 MB |
+| Binary size | **1.06 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
@@ -110,15 +110,17 @@ between runs: on this machine the Stripe figure has ranged from 355 to 886 ms fo
 to 2365 ms for oasdiff and 674 to 1089 ms for openapi-changes, and BloodOAS has ranged from 3.2
 to 6.3 ms on the Petstore fixture. The 0.14.0 run was faster than the noisy 0.13.1 run on the
 same machine. 0.15.0 adds nested, array item and union schema traversal plus a memoized
-structural equality pass, which raises peak RSS on Stripe to 77.0 MB while keeping Stripe under
-355 ms in this run. Builds before 0.5.0 scanned each operation's schemas once per
+structural equality pass. 0.16.0 adds six rules and parameter content support; the binary grows
+to 1.06 MB and Stripe runs in 404 ms in this run, within the observed range. Builds before 0.5.0 scanned each operation's schemas once per
 rule; 0.5.0 consolidated that into one traversal, 0.6.0 added `allOf` merging, 0.7.0 cached the
 schema checks per operation and built path matching tables once, and 0.12.0 added the media-type
 rule, 0.13.0 adds external `$ref` bundling (a quick text scan on single-file specs), 0.13.1
 changes only release publishing, 0.14.0 adds ten more rules (23 total) covering response
 headers, required response properties, parameter schemas, formats, request constraints and request
-body removal, and 0.15.0 walks nested object and array item schemas, pairs `oneOf`/`anyOf` branches
-and adds `union-branch-removed` (24 total). Rerun the benchmark on your own hardware before trusting a
+body removal, 0.15.0 walks nested object and array item schemas, pairs `oneOf`/`anyOf` branches
+and adds `union-branch-removed` (24 total), and 0.16.0 adds security scheme and requirement rules,
+request enum restrictions, `additionalProperties` tightening and parameter `content` schema
+support (30 total). Rerun the benchmark on your own hardware before trusting a
 ratio.
 
 ## Try it in 30 seconds
@@ -223,6 +225,12 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
 | `response-property-became-nullable` | error | A response property that could not be null in the base spec is nullable in the revision | Restores the base spec's `nullable` and `type` values on the response property |
 | `request-body-removed` | error | An operation documented a request body in the base spec and the revision has none | Restores the removed request body, including its content and schema, from the base spec |
 | `union-branch-removed` | error | A `oneOf` or `anyOf` schema lists a branch in the base spec that is missing from the revision | Appends the removed branch from the base spec back to the revision's `oneOf` or `anyOf` list |
+| `security-scheme-removed` | error | A named security scheme in `components.securitySchemes` that is referenced by the base spec is missing from the revision | Restores the full security scheme definition from the base spec |
+| `security-scheme-type-changed` | error | A referenced security scheme keeps its name but changes `type` | Restores the full security scheme definition from the base spec |
+| `security-requirement-removed` | error | A global or operation-level security alternative is no longer accepted, or anonymous access is removed | Restores the previous global or operation-level `security` value from the base spec |
+| `request-property-enum-added` | error | A request property had no `enum` in the base spec and gains one | Removes the added `enum` from the request property |
+| `parameter-enum-added` | error | A parameter schema had no `enum` in the base spec and gains one | Removes the added `enum` from the parameter schema |
+| `additional-properties-tightened` | error | A request body schema adds `additionalProperties: false` or a schema where extra properties were allowed | Restores the base `additionalProperties` value, or removes the key when the base spec had none |
 
 Run `./bloodoas explain <rule-id>` for the full explanation and example.
 
@@ -247,9 +255,13 @@ is recognized from `nullable: true` (OpenAPI 3.0) and from type lists that inclu
 or `text/plain` is reported as `media-type-removed`. External `$ref` files (`./common.yaml#/components/schemas/Pet`)
 are loaded relative to the spec, or from the same git ref for `ref:path` inputs, rewritten to
 local pointers under the `x-bloodoas-bundle` extension, and checked like local schemas; chained
-files and `allOf` branches from other files work too. Response headers, parameter schemas, request
-body presence and response nullability are checked as well. Method and status code matching is
-exact, which keeps false positives low.
+files and `allOf` branches from other files work too. Response headers, parameter schemas
+(including `content` schemas), request body presence, response nullability, security schemes and
+security requirements are checked as well. Security requirements are compared per global policy
+and per operation override, treating requirement objects as AND of schemes and scopes and lists
+as OR alternatives; a removed alternative, tightened scope set or removed anonymous access is
+breaking. Request enum restrictions and tightened `additionalProperties` are reported for request
+bodies only. Method and status code matching is exact, which keeps false positives low.
 
 ## Policy file
 
@@ -302,7 +314,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.15.0
+  - uses: mddarmawan/bloodoas@v0.16.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
@@ -362,7 +374,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 86 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs, bundling, nested and union schemas and wasm exports
+blood test           # 94 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs, bundling, nested and union schemas, security and wasm exports
 scripts/build-wasm.sh # rebuild npm/dist/bloodoas.wasm
 cd npm && npm test   # WASM API and JS CLI smoke tests
 blood build -o bloodoas
@@ -394,8 +406,8 @@ Project layout:
 
 ## Roadmap
 
-- **More rules**: response code variants, array item properties, `oneOf`/`anyOf` schema
-  composition.
+- **More rules**: response header schema details, discriminator mapping entries, response code
+  range precision, security scheme flow details.
 - **Sharper matching**: compare bundled and unbundled specs as equal, handle ambiguous template
   collisions when several revision paths share one shape, fetch remote `http(s)$ref` files when
   explicitly allowed.
@@ -405,7 +417,8 @@ Project layout:
 Known limitations: `fix` emits YAML (valid for JSON inputs too) and does not preserve comments;
 on multi-file specs `fix` writes one bundled YAML document carrying the referenced files under
 `x-bloodoas-bundle`; remote `http(s)` `$ref` files are not fetched; anchor fragments (`#name`) are
-not resolved; `oneOf`/`anyOf` branches are not merged; enum rules ignore array and object values;
+not resolved; `oneOf`/`anyOf` branches are walked individually rather than merged; enum rules
+ignore array and object values;
 path parameters are not covered by the parameter rules; when several revision paths share one
 normalized template, the first in document order wins; SARIF locations are file-level (no
 line/column yet); `bless` matches `rule` + `subject` exactly, so pin the tool version when subjects
