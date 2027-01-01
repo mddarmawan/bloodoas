@@ -19,6 +19,7 @@ export interface Summary {
 }
 
 export interface Report {
+  schemaVersion: 1;
   ok: boolean;
   fail_on: "error" | "warn" | "never";
   summary: Summary;

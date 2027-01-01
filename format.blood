@@ -148,6 +148,7 @@ pub fn report_json_with_bless(
     ]
     let failing = reports_breaking(findings, fail_on)
     let root_entries: Vec<Entry> = [
+        Entry { key: "schemaVersion", value: .Int { n: 1 } },
         Entry { key: "ok", value: .Bool { b: !failing } },
         Entry { key: "fail_on", value: .Str { s: level_label(fail_on) } },
         Entry { key: "summary", value: .Map { entries: summary_entries } },
