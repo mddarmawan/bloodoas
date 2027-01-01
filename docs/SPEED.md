@@ -14,7 +14,7 @@ them.
 
 | Tool | Version | Where it came from | Timed command |
 |---|---|---|---|
-| bloodoas | 0.14.0 | built from this checkout | `bloodoas check base rev` |
+| bloodoas | 0.15.0 | built from this checkout | `bloodoas check base rev` |
 | oasdiff | 1.46.0 | `oasdiff_1.46.0_darwin_all.tar.gz` GitHub release | `oasdiff breaking base rev` |
 | openapi-changes | 0.6.0 | `openapi-changes_0.6.0_darwin_arm64.tar.gz` GitHub release | `openapi-changes report base rev` |
 
@@ -41,13 +41,13 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
 
 ## Caveats
 
-- **Different rule sets.** `bloodoas` implements 23 rules and prints a text or JSON report;
+- **Different rule sets.** `bloodoas` implements 24 rules and prints a text or JSON report;
   `oasdiff breaking` implements a much larger rule catalogue; `openapi-changes report` emits a JSON
   report from its own engine. The table compares the cost of loading and analyzing the same two
   documents with each tool's natural command, not identical work.
-- **Numbers vary between runs.** Medians on this machine have ranged from 388 to 886 ms for
+- **Numbers vary between runs.** Medians on this machine have ranged from 355 to 886 ms for
   BloodOAS, 1463 to 2365 ms for oasdiff and 674 to 1089 ms for openapi-changes on the Stripe spec,
-  and from 3.4 to 6.3 ms for BloodOAS on the Petstore fixture. One 0.4.0 run had openapi-changes
+  and from 3.2 to 6.3 ms for BloodOAS on the Petstore fixture. One 0.4.0 run had openapi-changes
   slightly ahead of BloodOAS on the Stripe spec (689 vs 722 ms). The 0.5.0 build added two rules
   and still got faster there because all schema checks now share one traversal of the operation
   list. The 0.6.0 build added `allOf` merging, 0.7.0 added path template matching plus caching of
@@ -55,9 +55,10 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
   was a display-name and version rollover, 0.11.0 added the WebAssembly exports for the npm
   package, 0.12.0 adds `media-type-removed` and the playground, 0.12.1 cleans the npm package
   metadata and adds TypeScript declarations, 0.13.0 adds external `$ref` bundling, 0.13.1 changes
-  only release publishing, and 0.14.0 adds ten rules (23 total). The 0.14.0 run was faster than the
-  noisy 0.13.1 run on the same machine. Rerun `bench/run.sh` to see numbers for your machine and
-  load.
+  only release publishing, 0.14.0 adds ten rules (23 total), and 0.15.0 adds nested, array item and
+  union schema traversal plus a memoized structural equality pass. Peak RSS on Stripe rose from
+  68.4 MB to 77.0 MB with the equality cache. Rerun `bench/run.sh` to see numbers for your machine
+  and load.
 - **Exit codes differ by design.** `bloodoas check` exits 1 when breaking changes reach `fail_on`
   (default `error`). `oasdiff breaking` exits 0 unless `--fail-on` is passed; `openapi-changes
   report` exits 0. Timings measure analysis, not failure policy.
@@ -82,15 +83,15 @@ Raw output from the run shown in the README:
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.14.0 | 4.0 | 4.1 | 3.4 | 2.2 | 0.99 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 13.0 | 13.1 | 12.3 | 21.0 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 29.6 | 29.7 | 28.3 | 37.2 | 56.34 | 0 |
+| bloodoas | bloodoas 0.15.0 | 3.2 | 3.3 | 3.0 | 2.3 | 1.02 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 12.8 | 12.9 | 12.0 | 20.5 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 28.0 | 28.3 | 27.1 | 36.1 | 56.34 | 0 |
 
 ### Stripe OpenAPI 3 (8317513 bytes, 431 paths, one operation removed)
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.14.0 | 624.7 | 624.5 | 621.4 | 68.4 | 0.99 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 1504.2 | 1504.9 | 1477.9 | 598.2 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 690.1 | 689.7 | 675.1 | 626.5 | 56.34 | 0 |
+| bloodoas | bloodoas 0.15.0 | 354.6 | 355.3 | 351.1 | 77.0 | 1.02 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 1464.9 | 1467.7 | 1440.3 | 621.0 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 679.7 | 699.1 | 662.2 | 649.9 | 56.34 | 0 |
 ```
