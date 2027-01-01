@@ -1,0 +1,74 @@
+openapi: 3.0.3
+info:
+  title: Orders
+  version: 1.0.0
+paths:
+  /orders:
+    post:
+      summary: Create order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer, items]
+              properties:
+                customer:
+                  type: object
+                  required: [name]
+                  properties:
+                    name:
+                      type: string
+                    email:
+                      type: string
+                shipping:
+                  type: object
+                  properties:
+                    address:
+                      type: object
+                      properties:
+                        zip:
+                          type: string
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [sku]
+                    properties:
+                      sku:
+                        type: string
+                      qty:
+                        type: integer
+                      status:
+                        type: string
+                        enum: [new, used]
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  order:
+                    type: object
+                    required: [id, total]
+                    properties:
+                      id:
+                        type: string
+                      total:
+                        type: integer
+                      note:
+                        type: string
+                      due_date:
+                        type: string
+                        format: date-time
+                      lines:
+                        type: array
+                        items:
+                          type: object
+                          required: [amount]
+                          properties:
+                            amount:
+                              type: integer

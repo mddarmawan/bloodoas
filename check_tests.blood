@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 23
+    assert all.len() == 24
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -905,4 +905,308 @@ test "identical params specs produce no findings" {
         let new = parse_document(fixture("fixtures/params-base.yaml")?)?
         assert check_specs(old, new).len() == 0
     }
+}
+
+test "nested revision trips schema rules at nested object and array paths" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/nested-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/nested-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 9
+
+        assert findings[0].rule == "required-request-field-added"
+        assert findings[0].field == "email"
+        assert findings[0].subject == "POST /orders request field 'customer.email' is now required"
+        assert findings[0].pointer == "/paths/~1orders/post/requestBody/content/application~1json/schema/properties/customer"
+
+        assert findings[1].rule == "required-request-field-added"
+        assert findings[1].field == "qty"
+        assert findings[1].subject == "POST /orders request field 'items[].qty' is now required"
+
+        assert findings[2].rule == "response-property-removed"
+        assert findings[2].field == "note"
+        assert findings[2].subject == "POST /orders response 201 property 'order.note' removed"
+
+        assert findings[3].rule == "property-type-changed"
+        assert findings[3].field == "zip"
+        assert findings[3].subject == "POST /orders request property 'shipping.address.zip' type changed (string -> integer)"
+
+        assert findings[4].rule == "enum-values-removed"
+        assert findings[4].field == "status"
+        assert findings[4].subject == "POST /orders request property 'items[].status' enum removed values: used"
+
+        assert findings[5].rule == "property-format-changed"
+        assert findings[5].field == "email"
+        assert findings[5].subject == "POST /orders request property 'customer.email' format changed (none -> email)"
+
+        assert findings[6].rule == "property-format-changed"
+        assert findings[6].field == "due_date"
+        assert findings[6].subject == "POST /orders response 201 property 'order.due_date' format changed (date-time -> date)"
+
+        assert findings[7].rule == "response-property-required-removed"
+        assert findings[7].field == "total"
+        assert findings[7].subject == "POST /orders response 201 property 'order.total' is no longer required"
+
+        assert findings[8].rule == "response-property-required-removed"
+        assert findings[8].field == "amount"
+        assert findings[8].subject == "POST /orders response 201 property 'order.lines[].amount' is no longer required"
+    }
+}
+
+test "fix repairs nested findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/nested-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/nested-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 9
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let customer_req = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema/properties/customer/required") ?? .Null
+        assert string_list(customer_req).len() == 1
+
+        let items_required = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema/properties/items/items/required") ?? .Null
+        assert string_list(items_required).len() == 1
+
+        let status = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema/properties/items/items/properties/status/enum") ?? .Null
+        assert enum_items(status).len() == 2
+
+        let zip = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema/properties/shipping/properties/address/properties/zip") ?? .Null
+        assert map_get(zip, "type") == .Some(.Str { s: "string" })
+
+        let email = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema/properties/customer/properties/email") ?? .Null
+        assert map_get(email, "format") is .None
+
+        let order = pointer_get(reparsed, "/paths/~1orders/post/responses/201/content/application~1json/schema/properties/order") ?? .Null
+        let order_props = map_get(order, "properties") ?? .Null
+        assert map_has(order_props, "note")
+        assert string_list(map_get(order, "required") ?? .Null).len() == 2
+        let due_date = map_get(order_props, "due_date") ?? .Null
+        assert map_get(due_date, "format") == .Some(.Str { s: "date-time" })
+        let lines_required = pointer_get(reparsed, "/paths/~1orders/post/responses/201/content/application~1json/schema/properties/order/properties/lines/items/required") ?? .Null
+        assert string_list_has(string_list(lines_required), "amount")
+    }
+}
+
+test "identical nested specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/nested-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/nested-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "union revision trips branch removal and branch schema rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/union-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/union-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 5
+
+        assert findings[0].rule == "required-request-field-added"
+        assert findings[0].field == "coat"
+        assert findings[0].subject == "POST /pets request field 'oneOf[cat].coat' is now required"
+
+        assert findings[1].rule == "property-type-changed"
+        assert findings[1].field == "lives"
+        assert findings[1].subject == "POST /pets response 201 property 'oneOf[cat].lives' type changed (integer -> string)"
+
+        assert findings[2].rule == "union-branch-removed"
+        assert findings[2].field == "dog"
+        assert findings[2].subject == "POST /pets request schema oneOf branch 'dog' removed"
+        assert findings[2].pointer == "/paths/~1pets/post/requestBody/content/application~1json/schema/oneOf"
+        assert findings[2].old_pointer == "/components/schemas/DogInput"
+
+        assert findings[3].rule == "union-branch-removed"
+        assert findings[3].subject == "POST /pets response 201 schema oneOf branch 'dog' removed"
+
+        assert findings[4].rule == "union-branch-removed"
+        assert findings[4].field == "dog"
+        assert findings[4].subject == "GET /pets response 200 property 'pet' oneOf branch 'dog' removed"
+    }
+}
+
+test "fix restores removed union branches and nested branch findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/union-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/union-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 5
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let req_one_of = pointer_get(reparsed, "/paths/~1pets/post/requestBody/content/application~1json/schema/oneOf") ?? .Null
+        assert seq_count(req_one_of) == 2
+        let resp_one_of = pointer_get(reparsed, "/paths/~1pets/post/responses/201/content/application~1json/schema/oneOf") ?? .Null
+        assert seq_count(resp_one_of) == 2
+        let pet_one_of = pointer_get(reparsed, "/paths/~1pets/get/responses/200/content/application~1json/schema/properties/pet/oneOf") ?? .Null
+        assert seq_count(pet_one_of) == 2
+
+        let cat_req = pointer_get(reparsed, "/components/schemas/CatInput/required") ?? .Null
+        assert string_list_has(string_list(cat_req), "coat") == false
+        let cat_lives = pointer_get(reparsed, "/components/schemas/CatOutput/properties/lives/type") ?? .Null
+        assert cat_lives == .Str { s: "integer" }
+    }
+}
+
+test "identical union specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/union-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/union-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "anyOf branch removal falls back to index pairing and fixes clean" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                anyOf:",
+        "                  - type: object",
+        "                    properties:",
+        "                      a: { type: string }",
+        "                  - type: object",
+        "                    properties:",
+        "                      b: { type: integer }",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                anyOf:",
+        "                  - type: object",
+        "                    properties:",
+        "                      a: { type: string }",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "union-branch-removed"
+    assert findings[0].field == "1"
+    assert findings[0].subject == "GET /x response 200 schema anyOf branch '1' removed"
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 1
+    assert check_specs(old, result.fixed).len() == 0
+    let branches = pointer_get(result.fixed, "/paths/~1x/get/responses/200/content/application~1json/schema/anyOf") ?? .Null
+    assert seq_count(branches) == 2
+}
+
+test "duplicate discriminator values do not mispair union branches" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                anyOf:",
+        "                  - type: object",
+        "                    properties:",
+        "                      kind: { type: string, enum: [active] }",
+        "                      variant: { type: string, enum: [a] }",
+        "                      x: { type: string }",
+        "                  - type: object",
+        "                    properties:",
+        "                      kind: { type: string, enum: [active] }",
+        "                      variant: { type: string, enum: [b] }",
+        "                      y: { type: string }",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                anyOf:",
+        "                  - type: object",
+        "                    properties:",
+        "                      kind: { type: string, enum: [active] }",
+        "                      variant: { type: string, enum: [a] }",
+        "                      x: { type: string }",
+        "                      z: { type: string }",
+        "                  - type: object",
+        "                    properties:",
+        "                      kind: { type: string, enum: [active] }",
+        "                      variant: { type: string, enum: [b] }",
+        "                      y: { type: string }",
+    ], "\n"))?
+    assert check_specs(old, new).len() == 0
+}
+
+test "recursive schema refs are walked once without looping" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /nodes:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                $$ref: '#/components/schemas/Node'",
+        "components:",
+        "  schemas:",
+        "    Node:",
+        "      type: object",
+        "      properties:",
+        "        name: { type: string }",
+        "        children:",
+        "          type: array",
+        "          items:",
+        "            $$ref: '#/components/schemas/Node'",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /nodes:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                $$ref: '#/components/schemas/Node'",
+        "components:",
+        "  schemas:",
+        "    Node:",
+        "      type: object",
+        "      properties:",
+        "        name: { type: integer }",
+        "        children:",
+        "          type: array",
+        "          items:",
+        "            $$ref: '#/components/schemas/Node'",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "property-type-changed"
+    assert findings[0].subject == "GET /nodes response 200 property 'name' type changed (string -> integer)"
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 1
+    assert check_specs(old, result.fixed).len() == 0
+    assert check_specs(old, old).len() == 0
 }

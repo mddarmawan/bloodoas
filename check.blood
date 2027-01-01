@@ -41,6 +41,7 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     check_response_header_removed(old, new, ops, mut findings)
     check_parameter_enum_removed(old, new, ops, mut findings)
     append_findings(mut findings, schema.response_nullable_added)
+    append_findings(mut findings, schema.union_removed)
     check_parameter_type_changed(old, new, ops, mut findings)
     check_parameter_format_changed(old, new, ops, mut findings)
     check_parameter_constraint_tightened(old, new, ops, mut findings)
@@ -157,11 +158,13 @@ priv fn eval_required_request_field_added(
     ou: SchemaUse,
     old_req: Vec<ReqUse>,
     new_req: Vec<ReqUse>,
+    prefix: str,
     mut out: Vec<Finding>,
 ) {
     for req in new_req {
-        let name = req.name.clone()
-        if req_has(old_req, name) { continue }
+        let raw_name = req.name.clone()
+        if req_has(old_req, req.name) { continue }
+        let name = field_display(prefix, req.name)
         let verb = method_upper(op.method)
         let subject = "$verb ${op.path} request field '$name' is now required"
         out.push(Finding {
@@ -171,7 +174,7 @@ priv fn eval_required_request_field_added(
             old_path: op.old_path.clone(),
             method: op.method.clone(),
             response_code: "",
-            field: name.clone(),
+            field: raw_name,
             pointer: req.owner.clone(),
             old_pointer: ou.pointer.clone(),
             subject,
@@ -186,13 +189,15 @@ priv fn eval_response_property_removed(
     nu: SchemaUse,
     old_props: Vec<PropUse>,
     new_props: Vec<PropUse>,
+    prefix: str,
     mut out: Vec<Finding>,
 ) {
     if ou.response_code == "" { return }
     if old_props.len() == 0 || new_props.len() == 0 { return }
     for pe in old_props {
         if prop_has(new_props, pe.name) { continue }
-        let name = pe.name.clone()
+        let raw_name = pe.name.clone()
+        let name = field_display(prefix, pe.name)
         let verb = method_upper(op.method)
         let subject = "$verb ${op.path} response ${ou.response_code} property '$name' removed"
         out.push(Finding {
@@ -202,7 +207,7 @@ priv fn eval_response_property_removed(
             old_path: op.old_path.clone(),
             method: op.method.clone(),
             response_code: ou.response_code.clone(),
-            field: name.clone(),
+            field: raw_name,
             pointer: nu.pointer.clone(),
             old_pointer: ou.pointer.clone(),
             subject,
@@ -219,13 +224,15 @@ priv fn check_type_changed_pair(
     nu: SchemaUse,
     old_props: Vec<PropUse>,
     new_props: Vec<PropUse>,
+    prefix: str,
     mut findings: Vec<Finding>,
 ) {
     if old_props.len() == 0 || new_props.len() == 0 { return }
     for pe in old_props {
         let found = find_prop(new_props, pe.name)
         if found is .Some(np) {
-            let name = pe.name.clone()
+            let raw_name = pe.name.clone()
+            let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
             let old_node = pointer_get(old, old_ptr) ?? .Null
@@ -245,7 +252,7 @@ priv fn check_type_changed_pair(
                 old_path: op.old_path.clone(),
                 method: op.method.clone(),
                 response_code: ou.response_code.clone(),
-                field: name.clone(),
+                field: raw_name,
                 pointer: new_ptr.clone(),
                 old_pointer: old_ptr.clone(),
                 subject,
@@ -260,6 +267,11 @@ priv fn str_or_empty(v: Value) -> str {
         .Str { s } => s.clone(),
         _ => "",
     }
+}
+
+priv fn field_display(prefix: str, name: str) -> str {
+    if prefix.len() == 0 { return name.clone() }
+    "${prefix}.${name}"
 }
 
 priv fn op_in(spec: Value, path: str, method: str) -> Value {
@@ -467,6 +479,14 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 subject: f.subject.clone(),
                 action: "restored the request body from the base spec",
             })
+        } else if f.rule == "union-branch-removed" {
+            let next = fix_union_branch_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the removed schema branch from the base spec",
+            })
         }
     }
     FixResult { fixed, applied }
@@ -619,13 +639,15 @@ priv fn eval_request_property_removed(
     nu: SchemaUse,
     old_props: Vec<PropUse>,
     new_props: Vec<PropUse>,
+    prefix: str,
     mut out: Vec<Finding>,
 ) {
     if ou.response_code != "" { return }
     if old_props.len() == 0 || new_props.len() == 0 { return }
     for pe in old_props {
         if prop_has(new_props, pe.name) { continue }
-        let name = pe.name.clone()
+        let raw_name = pe.name.clone()
+        let name = field_display(prefix, pe.name)
         let verb = method_upper(op.method)
         let subject = "$verb ${op.path} request property '$name' removed"
         out.push(Finding {
@@ -635,7 +657,7 @@ priv fn eval_request_property_removed(
             old_path: op.old_path.clone(),
             method: op.method.clone(),
             response_code: "",
-            field: name.clone(),
+            field: raw_name,
             pointer: nu.pointer.clone(),
             old_pointer: ou.pointer.clone(),
             subject,
@@ -652,13 +674,15 @@ priv fn check_enum_pair(
     nu: SchemaUse,
     old_props: Vec<PropUse>,
     new_props: Vec<PropUse>,
+    prefix: str,
     mut findings: Vec<Finding>,
 ) {
     if old_props.len() == 0 || new_props.len() == 0 { return }
     for pe in old_props {
         let found = find_prop(new_props, pe.name)
         if found is .Some(np) {
-            let name = pe.name.clone()
+            let raw_name = pe.name.clone()
+            let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
             let old_node = pointer_get(old, old_ptr) ?? .Null
@@ -686,7 +710,7 @@ priv fn check_enum_pair(
                 old_path: op.old_path.clone(),
                 method: op.method.clone(),
                 response_code: ou.response_code.clone(),
-                field: name.clone(),
+                field: raw_name,
                 pointer: new_ptr.clone(),
                 old_pointer: old_ptr.clone(),
                 subject,
@@ -825,13 +849,15 @@ priv fn check_nullable_pair(
     nu: SchemaUse,
     old_props: Vec<PropUse>,
     new_props: Vec<PropUse>,
+    prefix: str,
     mut findings: Vec<Finding>,
 ) {
     if old_props.len() == 0 || new_props.len() == 0 { return }
     for pe in old_props {
         let found = find_prop(new_props, pe.name)
         if found is .Some(np) {
-            let name = pe.name.clone()
+            let raw_name = pe.name.clone()
+            let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
             let old_node = pointer_get(old, old_ptr) ?? .Null
@@ -847,7 +873,7 @@ priv fn check_nullable_pair(
                     old_path: op.old_path.clone(),
                     method: op.method.clone(),
                     response_code: ou.response_code.clone(),
-                    field: name.clone(),
+                    field: raw_name,
                     pointer: new_ptr.clone(),
                     old_pointer: old_ptr.clone(),
                     subject,
@@ -894,6 +920,7 @@ pub struct SchemaFindings {
     pub response_required_removed: Vec<Finding>,
     pub constraint_tightened: Vec<Finding>,
     pub response_nullable_added: Vec<Finding>,
+    pub union_removed: Vec<Finding>,
 }
 
 priv fn append_findings(mut findings: Vec<Finding>, list: Vec<Finding>) {
@@ -902,9 +929,480 @@ priv fn append_findings(mut findings: Vec<Finding>, list: Vec<Finding>) {
     }
 }
 
+@derive(Eq, Show)
+pub struct SchemaPair {
+    pub op: OpRef,
+    pub old: SchemaUse,
+    pub new: SchemaUse,
+    pub prefix: str,
+}
+
+@derive(Eq, Show)
+pub struct UnionBranches {
+    pub keyword: str,
+    pub pointer: str,
+    pub branches: Vec<str>,
+}
+
+priv fn schema_use_at(base: SchemaUse, pointer: str) -> SchemaUse {
+    SchemaUse {
+        pointer: pointer.clone(),
+        media: base.media.clone(),
+        response_code: base.response_code.clone(),
+    }
+}
+
+priv fn is_object_like(spec: Value, ptr: str) -> bool {
+    let node_opt = pointer_get(spec, ptr)
+    if node_opt is .None { return false }
+    let node = node_opt ?? .Null
+    if !(node is .Map { .. }) { return false }
+    if map_has(node, "properties") || map_has(node, "allOf") || map_has(node, "required") ||
+        map_has(node, "oneOf") || map_has(node, "anyOf") {
+        return true
+    }
+    match map_get(node, "type") {
+        .Some(tv) => match tv {
+            .Str { s } => s == "object",
+            _ => false,
+        },
+        .None => false,
+    }
+}
+
+priv fn is_structured(spec: Value, ptr: str) -> bool {
+    if is_object_like(spec, ptr) { return true }
+    let items = items_schema_ptr(spec, ptr)
+    items is .Some(_)
+}
+
+priv fn union_branches(spec: Value, schema_ptr: str) -> UnionBranches {
+    let node_opt = pointer_get(spec, schema_ptr)
+    if node_opt is .None {
+        return UnionBranches { keyword: "", pointer: "", branches: [] }
+    }
+    let node = node_opt ?? .Null
+    if !(node is .Map { .. }) {
+        return UnionBranches { keyword: "", pointer: "", branches: [] }
+    }
+    if map_has(node, "oneOf") {
+        return union_entry(spec, schema_ptr, "oneOf")
+    }
+    if map_has(node, "anyOf") {
+        return union_entry(spec, schema_ptr, "anyOf")
+    }
+    UnionBranches { keyword: "", pointer: "", branches: [] }
+}
+
+priv fn union_entry(spec: Value, schema_ptr: str, keyword: str) -> UnionBranches {
+    let array_ptr = "${schema_ptr}/${keyword}"
+    let branches: Vec<str> = []
+    let arr_opt = pointer_get(spec, array_ptr)
+    if arr_opt is .Some(arr) {
+        if arr is .Seq { items } {
+            for i in 0..items.len() {
+                let raw = "${array_ptr}/${i}"
+                let resolved = resolve_pointer(spec, raw) ?? raw.clone()
+                branches.push(resolved)
+            }
+        }
+    }
+    UnionBranches { keyword: keyword.clone(), pointer: array_ptr, branches }
+}
+
+priv fn union_discriminator_property(spec: Value, schema_ptr: str) -> str {
+    let node = pointer_get(spec, schema_ptr) ?? .Null
+    if !(node is .Map { .. }) { return "" }
+    let disc = map_get(node, "discriminator") ?? .Null
+    if !(disc is .Map { .. }) { return "" }
+    let prop_opt = map_get(disc, "propertyName")
+    match prop_opt {
+        .Some(v) => match v {
+            .Str { s } => s.clone(),
+            _ => "",
+        },
+        .None => "",
+    }
+}
+
+priv fn branch_disc_value(spec: Value, schema_ptr: str, prop_name: str) -> Option<str> {
+    let props = effective_properties(spec, schema_ptr)
+    let found = find_prop(props, prop_name)
+    if found is .Some(p) {
+        let node = pointer_get(spec, p.pointer) ?? .Null
+        let const_opt = map_get(node, "const")
+        if const_opt is .Some(cv) {
+            let text = enum_label(cv)
+            if text.len() > 0 { return .Some(text) }
+        }
+        let items = enum_items(map_get(node, "enum") ?? .Null)
+        if items.len() == 1 {
+            let text = enum_label(items[0].clone())
+            if text.len() > 0 { return .Some(text) }
+        }
+    }
+    .None
+}
+
+priv fn branches_all_have_value(spec: Value, branches: Vec<str>, prop_name: str) -> bool {
+    if branches.len() == 0 { return false }
+    for b in branches {
+        let v_opt = branch_disc_value(spec, b, prop_name)
+        if v_opt is .None { return false }
+    }
+    true
+}
+
+priv fn branch_labels_unique(spec: Value, branches: Vec<str>, prop_name: str) -> bool {
+    let labels: Vec<str> = []
+    for b in branches {
+        let v_opt = branch_disc_value(spec, b, prop_name)
+        if v_opt is .Some(v) {
+            if string_list_has(labels, v) { return false }
+            labels.push(v)
+        } else {
+            return false
+        }
+    }
+    true
+}
+
+/// Property used to pair union branches: the shared discriminator when every branch carries a
+/// literal value for it, otherwise the first shared property where every branch has a const or
+/// single-value enum. Empty string means fall back to index pairing.
+priv fn union_match_property(
+    old: Value,
+    new: Value,
+    old_union: UnionBranches,
+    new_union: UnionBranches,
+    old_disc: str,
+    new_disc: str,
+) -> str {
+    if old_disc.len() > 0 && old_disc == new_disc {
+        if branches_all_have_value(old, old_union.branches, old_disc) &&
+            branches_all_have_value(new, new_union.branches, new_disc) &&
+            branch_labels_unique(old, old_union.branches, old_disc) &&
+            branch_labels_unique(new, new_union.branches, new_disc) {
+            return old_disc.clone()
+        }
+    }
+    if old_union.branches.len() == 0 || new_union.branches.len() == 0 { return "" }
+    let props = effective_properties(old, old_union.branches[0])
+    for p in props {
+        let name = p.name.clone()
+        if branches_all_have_value(old, old_union.branches, name) &&
+            branches_all_have_value(new, new_union.branches, name) &&
+            branch_labels_unique(old, old_union.branches, name) &&
+            branch_labels_unique(new, new_union.branches, name) {
+            return name
+        }
+    }
+    ""
+}
+
+/// For each old branch, the index of its matching new branch or -1 when it is missing.
+priv fn union_matches(
+    old: Value,
+    new: Value,
+    old_union: UnionBranches,
+    new_union: UnionBranches,
+    match_prop: str,
+) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if match_prop.len() > 0 {
+        for i in 0..old_union.branches.len() {
+            let old_val_opt = branch_disc_value(old, old_union.branches[i], match_prop)
+            let target: i64 = -1
+            if old_val_opt is .Some(ov) {
+                for j in 0..new_union.branches.len() {
+                    let new_val_opt = branch_disc_value(new, new_union.branches[j], match_prop)
+                    if new_val_opt is .Some(nv) {
+                        if ov == nv {
+                            target = j.to_i64()
+                            break
+                        }
+                    }
+                }
+            }
+            out.push(target)
+        }
+        return out
+    }
+    for i in 0..old_union.branches.len() {
+        if i < new_union.branches.len() { out.push(i.to_i64()) } else { out.push(-1) }
+    }
+    out
+}
+
+priv fn branch_label(old: Value, branch_ptr: str, match_prop: str, index: u64) -> str {
+    if match_prop.len() > 0 {
+        let v_opt = branch_disc_value(old, branch_ptr, match_prop)
+        if v_opt is .Some(v) { return v }
+    }
+    "$index"
+}
+
+priv fn lists_equivalent(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() { return false }
+    for s in a {
+        if !string_list_has(b, s) { return false }
+    }
+    true
+}
+
+priv fn req_names(list: Vec<ReqUse>) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in list {
+        out.push(r.name.clone())
+    }
+    out
+}
+
+priv fn field_equal(old_node: Value, new_node: Value, key: str) -> bool {
+    let a = map_get(old_node, key)
+    let b = map_get(new_node, key)
+    match a {
+        .Some(av) => match b {
+            .Some(bv) => av == bv,
+            .None => false,
+        },
+        .None => match b {
+            .Some(_) => false,
+            .None => true,
+        },
+    }
+}
+
+priv fn schema_fields_equal(old_node: Value, new_node: Value) -> bool {
+    if !field_equal(old_node, new_node, "type") { return false }
+    if !field_equal(old_node, new_node, "format") { return false }
+    if !field_equal(old_node, new_node, "nullable") { return false }
+    if !field_equal(old_node, new_node, "enum") { return false }
+    if !field_equal(old_node, new_node, "const") { return false }
+    if !field_equal(old_node, new_node, "pattern") { return false }
+    if !field_equal(old_node, new_node, "minLength") { return false }
+    if !field_equal(old_node, new_node, "maxLength") { return false }
+    if !field_equal(old_node, new_node, "minimum") { return false }
+    if !field_equal(old_node, new_node, "maximum") { return false }
+    if !field_equal(old_node, new_node, "exclusiveMinimum") { return false }
+    if !field_equal(old_node, new_node, "exclusiveMaximum") { return false }
+    if !field_equal(old_node, new_node, "multipleOf") { return false }
+    if !field_equal(old_node, new_node, "discriminator") { return false }
+    true
+}
+
+/// True when two resolved schema pointers are equivalent for every schema rule and recursive
+/// walk. Results are memoized per pointer pair so shared components are compared once.
+priv fn schema_equal(
+    old: Value,
+    old_ptr: str,
+    new: Value,
+    new_ptr: str,
+    stack: Vec<str>,
+    refs_stable: bool,
+    mut memo: std.Map<str, bool>,
+) -> bool {
+    let key = "${old_ptr}|${new_ptr}"
+    let cached = memo.lookup(key)
+    if cached is .Some(v) { return v }
+    if string_list_has(stack, key) { return true }
+    if stack.len() >= 200 { return true }
+    let child_stack = stack.clone()
+    child_stack.push(key.clone())
+    let result = schema_equal_nodes(old, old_ptr, new, new_ptr, child_stack, refs_stable, mut memo)
+    memo.insert(key, result)
+    result
+}
+
+priv fn schema_equal_nodes(
+    old: Value,
+    old_ptr: str,
+    new: Value,
+    new_ptr: str,
+    stack: Vec<str>,
+    refs_stable: bool,
+    mut memo: std.Map<str, bool>,
+) -> bool {
+    let old_opt = pointer_get(old, old_ptr)
+    let new_opt = pointer_get(new, new_ptr)
+    if old_opt is .None {
+        return new_opt is .None
+    }
+    if new_opt is .None { return false }
+    let old_node = old_opt ?? .Null
+    let new_node = new_opt ?? .Null
+    if !(old_node is .Map { .. }) || !(new_node is .Map { .. }) {
+        return old_node == new_node
+    }
+    if refs_stable && old_node == new_node { return true }
+    if !schema_fields_equal(old_node, new_node) { return false }
+    if !lists_equivalent(req_names(effective_required(old, old_ptr)), req_names(effective_required(new, new_ptr))) {
+        return false
+    }
+    let old_items_opt = items_schema_ptr(old, old_ptr)
+    let new_items_opt = items_schema_ptr(new, new_ptr)
+    if old_items_opt is .Some(old_items) {
+        if new_items_opt is .Some(new_items) {
+            if !schema_equal(old, old_items, new, new_items, stack, refs_stable, mut memo) { return false }
+        } else {
+            return false
+        }
+    } else if new_items_opt is .Some(_) {
+        return false
+    }
+    let old_union = union_branches(old, old_ptr)
+    let new_union = union_branches(new, new_ptr)
+    if old_union.keyword.len() == 0 {
+        if new_union.keyword.len() > 0 { return false }
+    } else {
+        if old_union.keyword != new_union.keyword { return false }
+        if old_union.branches.len() != new_union.branches.len() { return false }
+        for i in 0..old_union.branches.len() {
+            if !schema_equal(old, old_union.branches[i], new, new_union.branches[i], stack, refs_stable, mut memo) {
+                return false
+            }
+        }
+    }
+    let old_props = effective_properties(old, old_ptr)
+    let new_props = effective_properties(new, new_ptr)
+    if old_props.len() != new_props.len() { return false }
+    for pe in old_props {
+        let found = find_prop(new_props, pe.name)
+        if found is .Some(np) {
+            if !schema_equal(old, pe.pointer, new, np.pointer, stack, refs_stable, mut memo) { return false }
+        } else {
+            return false
+        }
+    }
+    true
+}
+
+priv fn collect_schema_pairs(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    depth: u64,
+    mut out: Vec<SchemaPair>,
+    mut union_removed: Vec<Finding>,
+    mut seen: Vec<str>,
+    refs_stable: bool,
+    mut memo: std.Map<str, bool>,
+) {
+    let pair_key = "${ou.pointer}|${nu.pointer}"
+    if string_list_has(seen, pair_key) { return }
+    seen.push(pair_key)
+    if schema_equal(old, ou.pointer, new, nu.pointer, [], refs_stable, mut memo) { return }
+    out.push(SchemaPair {
+        op: op.clone(),
+        old: ou.clone(),
+        new: nu.clone(),
+        prefix: prefix.clone(),
+    })
+    if depth >= 12 { return }
+    let old_items_opt = items_schema_ptr(old, ou.pointer)
+    let new_items_opt = items_schema_ptr(new, nu.pointer)
+    if old_items_opt is .Some(old_items) {
+        if new_items_opt is .Some(new_items) {
+            let items_prefix = if prefix.len() == 0 { "[]" } else { "${prefix}[]" }
+            let child_old = schema_use_at(ou, old_items)
+            let child_new = schema_use_at(nu, new_items)
+            collect_schema_pairs(
+                old, new, op, child_old, child_new, items_prefix, depth + 1, mut out, mut union_removed, mut seen, refs_stable, mut memo
+            )
+            return
+        }
+    }
+    let old_union = union_branches(old, ou.pointer)
+    if old_union.keyword.len() > 0 {
+        let new_union = union_branches(new, nu.pointer)
+        let old_disc = union_discriminator_property(old, ou.pointer)
+        let new_disc = union_discriminator_property(new, nu.pointer)
+        let match_prop = union_match_property(old, new, old_union, new_union, old_disc, new_disc)
+        let matches = union_matches(old, new, old_union, new_union, match_prop)
+        let target_ptr = if new_union.keyword.len() > 0 {
+            new_union.pointer.clone()
+        } else {
+            "${nu.pointer}/${old_union.keyword}"
+        }
+        let verb = method_upper(op.method)
+        for i in 0..old_union.branches.len() {
+            let label = branch_label(old, old_union.branches[i], match_prop, i)
+            let target = matches[i]
+            if target < 0 {
+                let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
+                let schema_text = if prefix.len() == 0 { "schema" } else { "property '$prefix'" }
+                let subject = "$verb ${op.path} $where_text $schema_text ${old_union.keyword} branch '$label' removed"
+                union_removed.push(Finding {
+                    rule: "union-branch-removed",
+                    severity: .Error,
+                    path: op.path.clone(),
+                    old_path: op.old_path.clone(),
+                    method: op.method.clone(),
+                    response_code: ou.response_code.clone(),
+                    field: label.clone(),
+                    pointer: target_ptr.clone(),
+                    old_pointer: old_union.branches[i].clone(),
+                    subject,
+                    message: "Schema branch '$label' in ${old_union.keyword} of $verb ${op.path} was removed; clients that send or expect that variant break. Run `bloodoas fix` to restore it.",
+                })
+            } else {
+                let branch_prefix = if prefix.len() == 0 {
+                    "${old_union.keyword}[${label}]"
+                } else {
+                    "${prefix}.${old_union.keyword}[${label}]"
+                }
+                let child_old = schema_use_at(ou, old_union.branches[i].clone())
+                let child_new = schema_use_at(nu, new_union.branches[target.to_u64()].clone())
+                collect_schema_pairs(
+                    old, new, op, child_old, child_new, branch_prefix, depth + 1, mut out, mut union_removed, mut seen, refs_stable, mut memo
+                )
+            }
+        }
+    }
+    let old_props = effective_properties(old, ou.pointer)
+    let new_props = effective_properties(new, nu.pointer)
+    for pe in old_props {
+        let found = find_prop(new_props, pe.name)
+        if found is .Some(np) {
+            let child_prefix = field_display(prefix, pe.name)
+            let old_child_ptr = pe.pointer.clone()
+            let new_child_ptr = np.pointer.clone()
+            if is_structured(old, old_child_ptr) && is_structured(new, new_child_ptr) {
+                let child_old = schema_use_at(ou, old_child_ptr)
+                let child_new = schema_use_at(nu, new_child_ptr)
+                collect_schema_pairs(
+                    old, new, op, child_old, child_new, child_prefix, depth + 1, mut out, mut union_removed, mut seen, refs_stable, mut memo
+                )
+            }
+        }
+    }
+}
+
 /// Walk every common operation and its request/response schemas once, collecting findings for
-/// all schema-level rules in rule order.
+/// all schema-level rules in rule order. Nested object properties, array item schemas and
+/// oneOf/anyOf branches are walked recursively.
 priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> SchemaFindings {
+    let pairs: Vec<SchemaPair> = []
+    let union_removed: Vec<Finding> = []
+    let eq_memo: std.Map<str, bool> = std.Map.new()
+    let refs_stable = field_equal(old, new, "components") && field_equal(old, new, "x-bloodoas-bundle")
+    for op in ops {
+        let old_uses = collect_schemas(old, op.old_path, op.method)
+        let new_uses = collect_schemas(new, op.path, op.method)
+        for i in 0..old_uses.len() {
+            let ou = old_uses[i].clone()
+            let found = find_use(new_uses, ou.media, ou.response_code)
+            if found is .Some(nu) {
+                let seen: Vec<str> = []
+                collect_schema_pairs(
+                    old, new, op, ou, nu, "", 0, mut pairs, mut union_removed, mut seen, refs_stable, mut eq_memo
+                )
+            }
+        }
+    }
     let required_added: Vec<Finding> = []
     let response_removed: Vec<Finding> = []
     let type_changed: Vec<Finding> = []
@@ -915,36 +1413,32 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
     let response_required_removed: Vec<Finding> = []
     let constraint_tightened: Vec<Finding> = []
     let response_nullable_added: Vec<Finding> = []
-    for op in ops {
-        let old_uses = collect_schemas(old, op.old_path, op.method)
-        let new_uses = collect_schemas(new, op.path, op.method)
-        for i in 0..old_uses.len() {
-            let ou = old_uses[i].clone()
-            let found = find_use(new_uses, ou.media, ou.response_code)
-            if found is .Some(nu) {
-                let nu2 = nu.clone()
-                let old_props = effective_properties(old, ou.pointer)
-                let new_props = effective_properties(new, nu2.pointer)
-                if ou.response_code == "" {
-                    let old_req = effective_required(old, ou.pointer)
-                    let new_req = effective_required(new, nu2.pointer)
-                    eval_required_request_field_added(op, ou, old_req, new_req, mut required_added)
-                }
-                eval_response_property_removed(op, ou, nu2, old_props, new_props, mut response_removed)
-                check_type_changed_pair(old, new, op, ou, nu2, old_props, new_props, mut type_changed)
-                eval_request_property_removed(op, ou, nu2, old_props, new_props, mut request_removed)
-                check_enum_pair(old, new, op, ou, nu2, old_props, new_props, mut enum_removed)
-                check_nullable_pair(old, new, op, ou, nu2, old_props, new_props, mut nullable_changed)
-                check_format_pair(old, new, op, ou, nu2, old_props, new_props, mut format_changed)
-                eval_response_property_required_removed(
-                    old, new, op, ou, nu2, old_props, new_props, mut response_required_removed
-                )
-                check_constraint_pair(old, new, op, ou, nu2, old_props, new_props, mut constraint_tightened)
-                check_response_nullable_pair(
-                    old, new, op, ou, nu2, old_props, new_props, mut response_nullable_added
-                )
-            }
+    for i in 0..pairs.len() {
+        let pair = pairs[i].clone()
+        let op = pair.op.clone()
+        let ou = pair.old.clone()
+        let nu2 = pair.new.clone()
+        let prefix = pair.prefix.clone()
+        let old_props = effective_properties(old, ou.pointer)
+        let new_props = effective_properties(new, nu2.pointer)
+        if ou.response_code == "" {
+            let old_req = effective_required(old, ou.pointer)
+            let new_req = effective_required(new, nu2.pointer)
+            eval_required_request_field_added(op, ou, old_req, new_req, prefix, mut required_added)
         }
+        eval_response_property_removed(op, ou, nu2, old_props, new_props, prefix, mut response_removed)
+        check_type_changed_pair(old, new, op, ou, nu2, old_props, new_props, prefix, mut type_changed)
+        eval_request_property_removed(op, ou, nu2, old_props, new_props, prefix, mut request_removed)
+        check_enum_pair(old, new, op, ou, nu2, old_props, new_props, prefix, mut enum_removed)
+        check_nullable_pair(old, new, op, ou, nu2, old_props, new_props, prefix, mut nullable_changed)
+        check_format_pair(old, new, op, ou, nu2, old_props, new_props, prefix, mut format_changed)
+        eval_response_property_required_removed(
+            old, new, op, ou, nu2, old_props, new_props, prefix, mut response_required_removed
+        )
+        check_constraint_pair(old, new, op, ou, nu2, old_props, new_props, prefix, mut constraint_tightened)
+        check_response_nullable_pair(
+            old, new, op, ou, nu2, old_props, new_props, prefix, mut response_nullable_added
+        )
     }
     SchemaFindings {
         required_added,
@@ -957,6 +1451,7 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
         response_required_removed,
         constraint_tightened,
         response_nullable_added,
+        union_removed,
     }
 }
 
@@ -1164,13 +1659,15 @@ priv fn check_format_pair(
     nu: SchemaUse,
     old_props: Vec<PropUse>,
     new_props: Vec<PropUse>,
+    prefix: str,
     mut findings: Vec<Finding>,
 ) {
     if old_props.len() == 0 || new_props.len() == 0 { return }
     for pe in old_props {
         let found = find_prop(new_props, pe.name)
         if found is .Some(np) {
-            let name = pe.name.clone()
+            let raw_name = pe.name.clone()
+            let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
             let old_node = pointer_get(old, old_ptr) ?? .Null
@@ -1194,7 +1691,7 @@ priv fn check_format_pair(
                 old_path: op.old_path.clone(),
                 method: op.method.clone(),
                 response_code: ou.response_code.clone(),
-                field: name.clone(),
+                field: raw_name,
                 pointer: new_ptr.clone(),
                 old_pointer: old_ptr.clone(),
                 subject,
@@ -1226,6 +1723,7 @@ priv fn eval_response_property_required_removed(
     nu: SchemaUse,
     old_props: Vec<PropUse>,
     new_props: Vec<PropUse>,
+    prefix: str,
     mut out: Vec<Finding>,
 ) {
     if ou.response_code == "" { return }
@@ -1237,7 +1735,8 @@ priv fn eval_response_property_required_removed(
         if req_has(new_req, pe.name) { continue }
         // A removed property is reported by response-property-removed instead.
         if !prop_has(new_props, pe.name) { continue }
-        let name = pe.name.clone()
+        let raw_name = pe.name.clone()
+        let name = field_display(prefix, pe.name)
         let verb = method_upper(op.method)
         let subject = "$verb ${op.path} response ${ou.response_code} property '$name' is no longer required"
         out.push(Finding {
@@ -1247,7 +1746,7 @@ priv fn eval_response_property_required_removed(
             old_path: op.old_path.clone(),
             method: op.method.clone(),
             response_code: ou.response_code.clone(),
-            field: name.clone(),
+            field: raw_name,
             pointer: nu.pointer.clone(),
             old_pointer: ou.pointer.clone(),
             subject,
@@ -1529,6 +2028,7 @@ priv fn check_constraint_pair(
     nu: SchemaUse,
     old_props: Vec<PropUse>,
     new_props: Vec<PropUse>,
+    prefix: str,
     mut findings: Vec<Finding>,
 ) {
     if ou.response_code != "" { return }
@@ -1536,7 +2036,8 @@ priv fn check_constraint_pair(
     for pe in old_props {
         let found = find_prop(new_props, pe.name)
         if found is .Some(np) {
-            let name = pe.name.clone()
+            let raw_name = pe.name.clone()
+            let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
             let old_node = pointer_get(old, old_ptr) ?? .Null
@@ -1557,7 +2058,7 @@ priv fn check_constraint_pair(
                 old_path: op.old_path.clone(),
                 method: op.method.clone(),
                 response_code: "",
-                field: name.clone(),
+                field: raw_name,
                 pointer: new_ptr.clone(),
                 old_pointer: old_ptr.clone(),
                 subject,
@@ -1597,6 +2098,7 @@ priv fn check_response_nullable_pair(
     nu: SchemaUse,
     old_props: Vec<PropUse>,
     new_props: Vec<PropUse>,
+    prefix: str,
     mut findings: Vec<Finding>,
 ) {
     if ou.response_code == "" { return }
@@ -1604,7 +2106,8 @@ priv fn check_response_nullable_pair(
     for pe in old_props {
         let found = find_prop(new_props, pe.name)
         if found is .Some(np) {
-            let name = pe.name.clone()
+            let raw_name = pe.name.clone()
+            let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
             let old_node = pointer_get(old, old_ptr) ?? .Null
@@ -1619,7 +2122,7 @@ priv fn check_response_nullable_pair(
                 old_path: op.old_path.clone(),
                 method: op.method.clone(),
                 response_code: ou.response_code.clone(),
-                field: name.clone(),
+                field: raw_name,
                 pointer: new_ptr.clone(),
                 old_pointer: old_ptr.clone(),
                 subject,
@@ -1839,4 +2342,21 @@ priv fn check_request_body_removed(old: Value, new: Value, ops: Vec<OpRef>, mut 
             message: "Request body of $verb ${op.path} was removed; clients that send a body may get an error or lose the documented contract. Run `bloodoas fix` to restore it.",
         })
     }
+}
+
+priv fn fix_union_branch_removed(old: Value, move cur: Value, old_ptr: str, target_ptr: str) -> Value {
+    let old_opt = pointer_get(old, old_ptr)
+    if old_opt is .None { return cur }
+    let old_branch = old_opt ?? .Null
+    let list: Vec<Value> = []
+    let existing_opt = pointer_get(cur, target_ptr)
+    if existing_opt is .Some(existing) {
+        if existing is .Seq { items } {
+            for it in items {
+                list.push(it.clone())
+            }
+        }
+    }
+    list.push(old_branch)
+    pointer_set(cur, target_ptr, .Seq { items: list })
 }

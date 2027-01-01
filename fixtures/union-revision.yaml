@@ -1,0 +1,73 @@
+openapi: 3.0.3
+info:
+  title: Pets
+  version: 1.1.0
+paths:
+  /pets:
+    post:
+      summary: Create pet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/CatInput'
+              discriminator:
+                propertyName: type
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/CatOutput'
+                discriminator:
+                  propertyName: type
+    get:
+      summary: List pets
+      responses:
+        '200':
+          description: Pets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pet:
+                    oneOf:
+                      - type: object
+                        required: [kind, name]
+                        properties:
+                          kind:
+                            type: string
+                            enum: [bird]
+                          name:
+                            type: string
+components:
+  schemas:
+    CatInput:
+      type: object
+      required: [type, meow, coat]
+      properties:
+        type:
+          type: string
+          enum: [cat]
+        meow:
+          type: boolean
+        lives:
+          type: integer
+        coat:
+          type: string
+    CatOutput:
+      type: object
+      required: [type, meow]
+      properties:
+        type:
+          type: string
+          enum: [cat]
+        meow:
+          type: boolean
+        lives:
+          type: string

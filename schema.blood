@@ -380,3 +380,27 @@ priv fn collect_required(spec: Value, schema_ptr: str, depth: u64, mut out: Vec<
         .None => {},
     }
 }
+
+/// Resolved pointer to the `items` schema of an array schema, when it is a map.
+pub fn items_schema_ptr(spec: Value, schema_ptr: str) -> Option<str> {
+    let node_opt = pointer_get(spec, schema_ptr)
+    if node_opt is .None { return .None }
+    let node = node_opt ?? .Null
+    if !(node is .Map { .. }) { return .None }
+    let is_array = match map_get(node, "type") {
+        .Some(tv) => match tv {
+            .Str { s } => s == "array",
+            _ => false,
+        },
+        .None => false,
+    }
+    if !is_array && !map_has(node, "items") { return .None }
+    let raw = "${schema_ptr}/items"
+    let resolved = resolve_pointer(spec, raw) ?? raw.clone()
+    if resolved == raw && !map_has(node, "items") { return .None }
+    let item_opt = pointer_get(spec, resolved)
+    if item_opt is .Some(items) {
+        if items is .Map { .. } { return .Some(resolved) }
+    }
+    .None
+}

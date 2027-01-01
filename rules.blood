@@ -103,6 +103,7 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_parameter_constraint_tightened(),
         rule_response_property_became_nullable(),
         rule_request_body_removed(),
+        rule_union_branch_removed(),
     ]
 }
 
@@ -708,5 +709,31 @@ priv fn rule_request_body_removed() -> RuleInfo {
         why: "Clients that send a body now have it ignored or rejected, and the contract no longer documents what the operation accepts.",
         fix: "`bloodoas fix` restores the removed request body, including its content and schema, from the base spec.",
         example: example_request_body_removed(),
+    }
+}
+
+priv fn example_union_branch_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  oneOf:",
+        "    - $$ref: '#/components/schemas/Cat'",
+        "    - $$ref: '#/components/schemas/Dog'",
+        "revision:",
+        "  oneOf:",
+        "    - $$ref: '#/components/schemas/Cat'",
+        "",
+        "result: schema branch 'Dog' in oneOf was removed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_union_branch_removed() -> RuleInfo {
+    RuleInfo {
+        id: "union-branch-removed",
+        title: "Schema union branch removed",
+        severity: .Error,
+        what: "A `oneOf` or `anyOf` schema in the base spec listed a branch that is missing from the revision. Branches are paired by their discriminator property values when every branch carries a unique literal value, then by the first property with unique const or single-value enum values, then by index.",
+        why: "Clients that send or expect the removed variant no longer match the contract. Requests that used to validate can fail, and responses may omit a shape the client handles.",
+        fix: "`bloodoas fix` appends the removed branch from the base spec back to the revision's `oneOf` or `anyOf` list.",
+        example: example_union_branch_removed(),
     }
 }
