@@ -3,4 +3,5 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 export PATH="$HOME/.blood/bin:$PATH"
+python3 "$root/scripts/diff/test_normalize.py"
 exec python3 "$root/scripts/diff/run.py" "$@"

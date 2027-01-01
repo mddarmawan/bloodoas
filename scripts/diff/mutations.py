@@ -330,6 +330,859 @@ def mutation_request_parameter_required(doc):
     return None
 
 
+
+def _media_entry(container):
+    if not isinstance(container, dict):
+        return None, None
+    content = container.get("content")
+    if not isinstance(content, dict):
+        return None, None
+    keys = sorted(content.keys())
+    if "application/json" in keys:
+        keys.remove("application/json")
+        keys.insert(0, "application/json")
+    for media_type in keys:
+        entry = content[media_type]
+        if isinstance(entry, dict) and isinstance(entry.get("schema"), dict):
+            return media_type, entry
+    return None, None
+
+
+def _request_body_resolved(doc, op):
+    rb = op.get("requestBody")
+    if not isinstance(rb, dict):
+        return None
+    if "$ref" in rb:
+        resolved = _resolve_ref(doc, rb)
+        return resolved if isinstance(resolved, dict) else None
+    return rb
+
+
+def _prepare_request_schema(rev, op):
+    rb = op.get("requestBody")
+    if not isinstance(rb, dict):
+        return None
+    if "$ref" in rb:
+        resolved = _resolve_ref(rev, rb)
+        if not isinstance(resolved, dict):
+            return None
+        body = copy.deepcopy(resolved)
+        op["requestBody"] = body
+    else:
+        body = rb
+    _media_type, entry = _media_entry(body)
+    if entry is None:
+        return None
+    schema = entry.get("schema")
+    if not isinstance(schema, dict):
+        return None
+    if "$ref" in schema:
+        resolved = _resolve_ref(rev, schema)
+        if not isinstance(resolved, dict):
+            return None
+        clone = copy.deepcopy(resolved)
+        entry["schema"] = clone
+        return clone
+    return schema
+
+
+def _inline_dict(rev, parent, key):
+    if not isinstance(parent, dict):
+        return None
+    value = parent.get(key)
+    if not isinstance(value, dict):
+        return None
+    if "$ref" in value:
+        resolved = _resolve_ref(rev, value)
+        if not isinstance(resolved, dict):
+            return None
+        clone = copy.deepcopy(resolved)
+        parent[key] = clone
+        return clone
+    return value
+
+
+def _inline_property(rev, schema, prop_name):
+    if not isinstance(schema, dict):
+        return None
+    props = schema.get("properties")
+    if not isinstance(props, dict):
+        return None
+    prop_schema = props.get(prop_name)
+    if not isinstance(prop_schema, dict):
+        return None
+    if "$ref" in prop_schema:
+        resolved = _resolve_ref(rev, prop_schema)
+        if not isinstance(resolved, dict):
+            return None
+        clone = copy.deepcopy(resolved)
+        props[prop_name] = clone
+        return clone
+    return prop_schema
+
+
+def _inline_items(rev, schema):
+    if not isinstance(schema, dict):
+        return None
+    items = schema.get("items")
+    if not isinstance(items, dict):
+        return None
+    if "$ref" in items:
+        resolved = _resolve_ref(rev, items)
+        if not isinstance(resolved, dict):
+            return None
+        clone = copy.deepcopy(resolved)
+        schema["items"] = clone
+        return clone
+    return items
+
+
+def _tighten_root_plan(node):
+    if not isinstance(node, dict):
+        return None
+    schema_type = node.get("type")
+    if not isinstance(schema_type, str):
+        if isinstance(node.get("properties"), dict):
+            schema_type = "object"
+        elif isinstance(node.get("items"), dict):
+            schema_type = "array"
+        else:
+            return None
+    if schema_type == "object":
+        key, max_key = "minProperties", "maxProperties"
+    elif schema_type == "array":
+        key, max_key = "minItems", "maxItems"
+    elif schema_type == "string":
+        key, max_key = "minLength", "maxLength"
+    elif schema_type in ("integer", "number"):
+        key, max_key = "minimum", "maximum"
+    else:
+        return None
+    max_value = node.get(max_key)
+    if key not in node:
+        new_value = 1
+        if (
+            isinstance(max_value, (int, float))
+            and not isinstance(max_value, bool)
+            and new_value > max_value
+        ):
+            return None
+        return key, None, new_value
+    old_value = node.get(key)
+    if isinstance(old_value, bool) or not isinstance(old_value, (int, float)):
+        return None
+    new_value = old_value + 1
+    if (
+        isinstance(max_value, (int, float))
+        and not isinstance(max_value, bool)
+        and new_value > max_value
+    ):
+        return None
+    return key, old_value, new_value
+
+
+def _loosening_plan(node):
+    if not isinstance(node, dict):
+        return None
+    numeric_keys = (
+        "maxLength",
+        "minLength",
+        "maximum",
+        "minimum",
+        "maxItems",
+        "minItems",
+        "maxProperties",
+        "minProperties",
+        "multipleOf",
+    )
+    for key in numeric_keys:
+        if key not in node:
+            continue
+        value = node[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if key in ("minLength", "minItems", "minProperties") and value <= 0:
+            continue
+        if key in ("maxLength", "maxItems", "maxProperties") and value < 0:
+            continue
+        return key, value
+    if node.get("uniqueItems") is True:
+        return "uniqueItems", True
+    pattern = node.get("pattern")
+    if isinstance(pattern, str) and pattern:
+        return "pattern", pattern
+    return None
+
+
+def mutation_security_scheme_removed(doc):
+    rev = copy.deepcopy(doc)
+    components = rev.get("components")
+    schemes = components.get("securitySchemes") if isinstance(components, dict) else None
+    if not isinstance(schemes, dict) or not schemes:
+        return None
+    target = None
+    where = ""
+    for path, item, method, op in _iter_ops(rev):
+        security = op.get("security")
+        if not isinstance(security, list):
+            continue
+        for requirement in security:
+            if not isinstance(requirement, dict):
+                continue
+            for name in requirement.keys():
+                if name in schemes:
+                    target = name
+                    where = "%s %s" % (method.upper(), path)
+                    break
+            if target is not None:
+                break
+        if target is not None:
+            break
+    if target is None:
+        security = rev.get("security")
+        if isinstance(security, list):
+            for requirement in security:
+                if not isinstance(requirement, dict):
+                    continue
+                for name in requirement.keys():
+                    if name in schemes:
+                        target = name
+                        where = "global security"
+                        break
+                if target is not None:
+                    break
+    if target is None:
+        return None
+    del schemes[target]
+    return rev, "removed security scheme %r referenced by %s" % (target, where)
+
+
+def mutation_response_header_removed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        responses = op.get("responses")
+        if not isinstance(responses, dict):
+            continue
+        for status in _status_keys(responses):
+            raw = responses.get(status)
+            if not isinstance(raw, dict):
+                continue
+            resp = _resolve_ref(rev, raw)
+            if not isinstance(resp, dict):
+                continue
+            headers = resp.get("headers")
+            if not isinstance(headers, dict) or not headers:
+                continue
+            header_name = next(iter(headers.keys()))
+            live_resp = _inline_dict(rev, responses, status)
+            if not isinstance(live_resp, dict):
+                continue
+            live_headers = live_resp.get("headers")
+            if not isinstance(live_headers, dict) or header_name not in live_headers:
+                continue
+            del live_headers[header_name]
+            return rev, "removed response header %r from %s %s %s" % (
+                header_name,
+                method.upper(),
+                path,
+                status,
+            )
+    return None
+
+
+def mutation_response_union_branch_removed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        responses = op.get("responses")
+        if not isinstance(responses, dict):
+            continue
+        for status in _status_keys(responses):
+            raw = responses.get(status)
+            if not isinstance(raw, dict):
+                continue
+            resp = _resolve_ref(rev, raw)
+            if not isinstance(resp, dict):
+                continue
+            media = _media_schema(resp)
+            if not media:
+                continue
+            root = _resolve_ref(rev, media["schema"])
+            if not isinstance(root, dict):
+                continue
+            target = None
+            for keyword in ("oneOf", "anyOf"):
+                branches = root.get(keyword)
+                if isinstance(branches, list) and len(branches) >= 2:
+                    target = ("root", None, keyword)
+                    break
+            if target is None:
+                props = root.get("properties")
+                if isinstance(props, dict):
+                    for prop_name, prop_schema in props.items():
+                        resolved_prop = _resolve_ref(rev, prop_schema)
+                        if not isinstance(resolved_prop, dict):
+                            continue
+                        for keyword in ("oneOf", "anyOf"):
+                            branches = resolved_prop.get(keyword)
+                            if isinstance(branches, list) and len(branches) >= 2:
+                                target = ("property", prop_name, keyword)
+                                break
+                        if target is not None:
+                            break
+            if target is None:
+                continue
+            live_resp = _inline_dict(rev, responses, status)
+            schema = _clone_response_schema(rev, live_resp)
+            if not isinstance(schema, dict):
+                continue
+            kind, prop_name, keyword = target
+            if kind == "root":
+                branches = schema.get(keyword)
+                if not isinstance(branches, list) or len(branches) < 2:
+                    continue
+                branches.pop()
+                where = "response body"
+            else:
+                live_prop = _inline_property(rev, schema, prop_name)
+                if not isinstance(live_prop, dict):
+                    continue
+                branches = live_prop.get(keyword)
+                if not isinstance(branches, list) or len(branches) < 2:
+                    continue
+                branches.pop()
+                where = "response property %r" % prop_name
+            return rev, "removed last %s branch from %s in %s %s %s" % (
+                keyword,
+                where,
+                method.upper(),
+                path,
+                status,
+            )
+    return None
+
+
+def mutation_nested_response_property_removed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        responses = op.get("responses")
+        if not isinstance(responses, dict):
+            continue
+        for status in _status_keys(responses):
+            raw = responses.get(status)
+            if not isinstance(raw, dict):
+                continue
+            resp = _resolve_ref(rev, raw)
+            if not isinstance(resp, dict):
+                continue
+            media = _media_schema(resp)
+            if not media:
+                continue
+            root = _resolve_ref(rev, media["schema"])
+            if not isinstance(root, dict):
+                continue
+            props = root.get("properties")
+            if not isinstance(props, dict):
+                continue
+            found = None
+            for parent_name, prop_schema in props.items():
+                resolved_prop = _resolve_ref(rev, prop_schema)
+                if not isinstance(resolved_prop, dict):
+                    continue
+                nested_props = resolved_prop.get("properties")
+                if not isinstance(nested_props, dict) or not nested_props:
+                    continue
+                nested_name = None
+                required = resolved_prop.get("required")
+                if isinstance(required, list):
+                    for req in required:
+                        if isinstance(req, str) and req in nested_props:
+                            nested_name = req
+                            break
+                if nested_name is None:
+                    nested_name = next(iter(nested_props.keys()))
+                found = (parent_name, nested_name)
+                break
+            if found is None:
+                continue
+            parent_name, nested_name = found
+            live_resp = _inline_dict(rev, responses, status)
+            schema = _clone_response_schema(rev, live_resp)
+            live_prop = _inline_property(rev, schema, parent_name)
+            if not isinstance(live_prop, dict):
+                continue
+            nested_props = live_prop.get("properties")
+            if not isinstance(nested_props, dict) or nested_name not in nested_props:
+                continue
+            del nested_props[nested_name]
+            if isinstance(live_prop.get("required"), list):
+                live_prop["required"] = [
+                    value for value in live_prop["required"] if value != nested_name
+                ]
+            return rev, "removed nested response property %r from %r in %s %s %s" % (
+                nested_name,
+                parent_name,
+                method.upper(),
+                path,
+                status,
+            )
+    return None
+
+
+def mutation_parameter_serialization_changed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        for holder_label, holder in (("operation", op), ("path", item)):
+            params = holder.get("parameters")
+            if not isinstance(params, list):
+                continue
+            for idx, param in enumerate(params):
+                if not isinstance(param, dict):
+                    continue
+                resolved = _resolve_ref(rev, param) if "$ref" in param else param
+                if not isinstance(resolved, dict):
+                    continue
+                location = resolved.get("in")
+                if location not in ("query", "header", "cookie", "path"):
+                    continue
+                style = resolved.get("style")
+                if not isinstance(style, str) or not style:
+                    style = "simple" if location in ("path", "header") else "form"
+                explode = resolved.get("explode")
+                if not isinstance(explode, bool):
+                    explode = style == "form"
+                new_explode = not explode
+                if "$ref" in param:
+                    clone = copy.deepcopy(resolved)
+                    params[idx] = clone
+                    live = clone
+                else:
+                    live = resolved
+                live["explode"] = new_explode
+                return rev, "changed %s parameter %r explode %s -> %s for %s %s" % (
+                    "%s-level %s" % (holder_label, location),
+                    resolved.get("name"),
+                    str(explode).lower(),
+                    str(new_explode).lower(),
+                    method.upper(),
+                    path,
+                )
+    return None
+
+
+def mutation_request_property_enum_added(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        if not isinstance(root, dict):
+            continue
+        props = root.get("properties")
+        if not isinstance(props, dict):
+            continue
+        chosen = None
+        for prop_name, prop_schema in props.items():
+            resolved_prop = _resolve_ref(rev, prop_schema)
+            if not isinstance(resolved_prop, dict):
+                continue
+            if "enum" in resolved_prop or resolved_prop.get("readOnly") is True:
+                continue
+            prop_type = resolved_prop.get("type")
+            if prop_type in ("string", "integer", "number", "boolean"):
+                chosen = (prop_name, prop_type)
+                break
+        if chosen is None:
+            continue
+        schema = _prepare_request_schema(rev, op)
+        if not isinstance(schema, dict):
+            continue
+        prop_name, prop_type = chosen
+        live_prop = _inline_property(rev, schema, prop_name)
+        if not isinstance(live_prop, dict):
+            continue
+        if prop_type == "string":
+            value = "bloodoas_only"
+        elif prop_type in ("integer", "number"):
+            value = 1
+        else:
+            value = True
+        live_prop["enum"] = [value]
+        return rev, "restricted request property %r to enum [%r] for %s %s" % (
+            prop_name,
+            value,
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_request_additional_properties_tightened(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        if not isinstance(root, dict):
+            continue
+        if not (root.get("type") == "object" or isinstance(root.get("properties"), dict)):
+            continue
+        if "additionalProperties" in root:
+            existing = root.get("additionalProperties")
+            if existing is True:
+                pass
+            else:
+                continue
+        schema = _prepare_request_schema(rev, op)
+        if not isinstance(schema, dict):
+            continue
+        schema["additionalProperties"] = False
+        return rev, "set additionalProperties: false on request body schema of %s %s" % (
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_request_body_constraint_tightened(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        plan = _tighten_root_plan(root)
+        if plan is None:
+            continue
+        schema = _prepare_request_schema(rev, op)
+        if not isinstance(schema, dict):
+            continue
+        key, old_value, new_value = plan
+        schema[key] = new_value
+        old_text = "(unset)" if old_value is None else str(old_value)
+        return rev, "tightened request body %s %s -> %s for %s %s" % (
+            key,
+            old_text,
+            new_value,
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_response_body_constraint_loosened(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        responses = op.get("responses")
+        if not isinstance(responses, dict):
+            continue
+        for status in _status_keys(responses):
+            raw = responses.get(status)
+            if not isinstance(raw, dict):
+                continue
+            resp = _resolve_ref(rev, raw)
+            if not isinstance(resp, dict):
+                continue
+            media = _media_schema(resp)
+            if not media:
+                continue
+            root = _resolve_ref(rev, media["schema"])
+            if not isinstance(root, dict):
+                continue
+            target_kind = None
+            target_prop = None
+            plan = _loosening_plan(root)
+            if plan is not None:
+                target_kind = "root"
+            else:
+                if root.get("type") == "array":
+                    items = _resolve_ref(rev, root.get("items"))
+                    plan = _loosening_plan(items)
+                    if plan is not None:
+                        target_kind = "root-items"
+                if plan is None:
+                    props = root.get("properties")
+                    if isinstance(props, dict):
+                        for prop_name, prop_schema in props.items():
+                            resolved_prop = _resolve_ref(rev, prop_schema)
+                            if not isinstance(resolved_prop, dict):
+                                continue
+                            if resolved_prop.get("type") != "array":
+                                continue
+                            items = _resolve_ref(rev, resolved_prop.get("items"))
+                            plan = _loosening_plan(items)
+                            if plan is not None:
+                                target_kind = "property-items"
+                                target_prop = prop_name
+                                break
+            if plan is None:
+                continue
+            live_resp = _inline_dict(rev, responses, status)
+            schema = _clone_response_schema(rev, live_resp)
+            if not isinstance(schema, dict):
+                continue
+            if target_kind == "root":
+                target = schema
+                where = "response body"
+            elif target_kind == "root-items":
+                target = _inline_items(rev, schema)
+                where = "response body items"
+            else:
+                live_prop = _inline_property(rev, schema, target_prop)
+                if not isinstance(live_prop, dict):
+                    continue
+                target = _inline_items(rev, live_prop)
+                where = "response property %r items" % target_prop
+            if not isinstance(target, dict):
+                continue
+            key, old_value = plan
+            if key not in target:
+                continue
+            del target[key]
+            return rev, "loosened %s %s from %r on %s %s %s" % (
+                where,
+                key,
+                old_value,
+                method.upper(),
+                path,
+                status,
+            )
+    return None
+
+
+def mutation_request_property_read_only_added(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        if not isinstance(root, dict):
+            continue
+        props = root.get("properties")
+        if not isinstance(props, dict):
+            continue
+        chosen = None
+        for prop_name, prop_schema in props.items():
+            resolved_prop = _resolve_ref(rev, prop_schema)
+            if not isinstance(resolved_prop, dict):
+                continue
+            if resolved_prop.get("readOnly") is True:
+                continue
+            if resolved_prop.get("writeOnly") is True:
+                continue
+            chosen = prop_name
+            break
+        if chosen is None:
+            continue
+        schema = _prepare_request_schema(rev, op)
+        live_prop = _inline_property(rev, schema, chosen)
+        if not isinstance(live_prop, dict):
+            continue
+        live_prop["readOnly"] = True
+        return rev, "marked request property %r readOnly for %s %s" % (
+            chosen,
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_response_property_write_only_added(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        responses = op.get("responses")
+        if not isinstance(responses, dict):
+            continue
+        for status in _status_keys(responses):
+            raw = responses.get(status)
+            if not isinstance(raw, dict):
+                continue
+            resp = _resolve_ref(rev, raw)
+            if not isinstance(resp, dict):
+                continue
+            media = _media_schema(resp)
+            if not media:
+                continue
+            root = _resolve_ref(rev, media["schema"])
+            if not isinstance(root, dict):
+                continue
+            props = root.get("properties")
+            if not isinstance(props, dict):
+                continue
+            required = root.get("required")
+            required_names = set()
+            if isinstance(required, list):
+                for value in required:
+                    if isinstance(value, str):
+                        required_names.add(value)
+            chosen = None
+            for prop_name, prop_schema in props.items():
+                if prop_name not in required_names:
+                    continue
+                resolved_prop = _resolve_ref(rev, prop_schema)
+                if isinstance(resolved_prop, dict) and resolved_prop.get("writeOnly") is not True:
+                    chosen = prop_name
+                    break
+            if chosen is None:
+                for prop_name, prop_schema in props.items():
+                    resolved_prop = _resolve_ref(rev, prop_schema)
+                    if isinstance(resolved_prop, dict) and resolved_prop.get("writeOnly") is not True:
+                        chosen = prop_name
+                        break
+            if chosen is None:
+                continue
+            live_resp = _inline_dict(rev, responses, status)
+            schema = _clone_response_schema(rev, live_resp)
+            live_prop = _inline_property(rev, schema, chosen)
+            if not isinstance(live_prop, dict):
+                continue
+            live_prop["writeOnly"] = True
+            return rev, "marked response property %r writeOnly in %s %s %s" % (
+                chosen,
+                method.upper(),
+                path,
+                status,
+            )
+    return None
+
+
+def mutation_response_header_type_changed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        responses = op.get("responses")
+        if not isinstance(responses, dict):
+            continue
+        for status in _status_keys(responses):
+            raw = responses.get(status)
+            if not isinstance(raw, dict):
+                continue
+            resp = _resolve_ref(rev, raw)
+            if not isinstance(resp, dict):
+                continue
+            headers = resp.get("headers")
+            if not isinstance(headers, dict):
+                continue
+            chosen = None
+            for header_name, header_value in headers.items():
+                resolved_header = _resolve_ref(rev, header_value)
+                if not isinstance(resolved_header, dict):
+                    continue
+                header_schema = resolved_header.get("schema")
+                if not isinstance(header_schema, dict):
+                    continue
+                resolved_schema = _resolve_ref(rev, header_schema)
+                if not isinstance(resolved_schema, dict):
+                    continue
+                header_type = resolved_schema.get("type")
+                if header_type == "string":
+                    chosen = (header_name, "string", "integer")
+                    break
+                if header_type == "integer":
+                    chosen = (header_name, "integer", "string")
+                    break
+            if chosen is None:
+                continue
+            header_name, old_type, new_type = chosen
+            live_resp = _inline_dict(rev, responses, status)
+            live_headers = live_resp.get("headers") if isinstance(live_resp, dict) else None
+            live_header = _inline_dict(rev, live_headers, header_name)
+            if not isinstance(live_header, dict):
+                continue
+            live_schema = live_header.get("schema")
+            if isinstance(live_schema, dict) and "$ref" in live_schema:
+                resolved_schema = _resolve_ref(rev, live_schema)
+                if not isinstance(resolved_schema, dict):
+                    continue
+                clone = copy.deepcopy(resolved_schema)
+                live_header["schema"] = clone
+                live_schema = clone
+            if not isinstance(live_schema, dict):
+                continue
+            live_schema["type"] = new_type
+            return rev, "changed response header %r type %s -> %s in %s %s %s" % (
+                header_name,
+                old_type,
+                new_type,
+                method.upper(),
+                path,
+                status,
+            )
+    return None
+
+
+def mutation_request_media_type_removed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        content = body.get("content")
+        if not isinstance(content, dict) or len(content) < 2:
+            continue
+        media_type = sorted(content.keys())[-1]
+        rb = op.get("requestBody")
+        if isinstance(rb, dict) and "$ref" in rb:
+            live_body = copy.deepcopy(body)
+            op["requestBody"] = live_body
+        else:
+            live_body = rb
+        live_content = live_body.get("content") if isinstance(live_body, dict) else None
+        if not isinstance(live_content, dict) or media_type not in live_content:
+            continue
+        del live_content[media_type]
+        return rev, "removed request media type %r from %s %s" % (
+            media_type,
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_response_content_schema_removed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        responses = op.get("responses")
+        if not isinstance(responses, dict):
+            continue
+        for status in _status_keys(responses):
+            raw = responses.get(status)
+            if not isinstance(raw, dict):
+                continue
+            resp = _resolve_ref(rev, raw)
+            if not isinstance(resp, dict):
+                continue
+            media_type, entry = _media_entry(resp)
+            if entry is None:
+                continue
+            live_resp = _inline_dict(rev, responses, status)
+            live_content = live_resp.get("content") if isinstance(live_resp, dict) else None
+            live_entry = live_content.get(media_type) if isinstance(live_content, dict) else None
+            if not isinstance(live_entry, dict) or "schema" not in live_entry:
+                continue
+            del live_entry["schema"]
+            return rev, "removed schema from response media type %r in %s %s %s" % (
+                media_type,
+                method.upper(),
+                path,
+                status,
+            )
+    return None
+
+
 MUTATIONS = (
     ("op-removed", "remove first GET operation", mutation_op_removed),
     (
@@ -357,7 +1210,94 @@ MUTATIONS = (
         "make first optional query/header/cookie parameter required",
         mutation_request_parameter_required,
     ),
+    (
+        "security-scheme-removed",
+        "remove first security scheme referenced by security",
+        mutation_security_scheme_removed,
+    ),
+    (
+        "response-header-removed",
+        "remove first response header from first response that documents one",
+        mutation_response_header_removed,
+    ),
+    (
+        "response-union-branch-removed",
+        "remove last branch from first response oneOf/anyOf with at least two branches",
+        mutation_response_union_branch_removed,
+    ),
+    (
+        "nested-response-property-removed",
+        "remove first nested property from first response object with a nested object property",
+        mutation_nested_response_property_removed,
+    ),
+    (
+        "parameter-serialization-changed",
+        "flip effective explode on first query/header/cookie/path parameter",
+        mutation_parameter_serialization_changed,
+    ),
+    (
+        "request-property-enum-added",
+        "restrict first unenumerated scalar request property to a single-value enum",
+        mutation_request_property_enum_added,
+    ),
+    (
+        "request-additional-properties-tightened",
+        "set additionalProperties false on first open request body object schema",
+        mutation_request_additional_properties_tightened,
+    ),
+    (
+        "request-body-constraint-tightened",
+        "add or tighten a root constraint on first eligible request body schema",
+        mutation_request_body_constraint_tightened,
+    ),
+    (
+        "response-body-constraint-loosened",
+        "remove a root or array-item constraint from first eligible response body schema",
+        mutation_response_body_constraint_loosened,
+    ),
+    (
+        "request-property-read-only-added",
+        "mark first writable request property readOnly",
+        mutation_request_property_read_only_added,
+    ),
+    (
+        "response-property-write-only-added",
+        "mark first response property (preferring required) writeOnly",
+        mutation_response_property_write_only_added,
+    ),
+    (
+        "response-header-type-changed",
+        "change first string/integer response header schema type to the other type",
+        mutation_response_header_type_changed,
+    ),
+    (
+        "request-media-type-removed",
+        "remove one media type from first request body with multiple media types",
+        mutation_request_media_type_removed,
+    ),
+    (
+        "response-content-schema-removed",
+        "remove the schema from first response media type that has one",
+        mutation_response_content_schema_removed,
+    ),
 )
+
+
+def _validate_revision(base_doc, revision):
+    """Validate a generated revision and return its canonical JSON text."""
+    if not isinstance(revision, dict):
+        raise ValueError("mutation did not produce a JSON object")
+    if "openapi" in base_doc and revision.get("openapi") != base_doc.get("openapi"):
+        raise ValueError("mutation changed the openapi version")
+    if "info" in base_doc and not isinstance(revision.get("info"), dict):
+        raise ValueError("mutation removed the info object")
+    if "paths" in base_doc and not isinstance(revision.get("paths"), dict):
+        raise ValueError("mutation removed the paths object")
+    encoded = json.dumps(revision, separators=(",", ":"), ensure_ascii=False)
+    decoded = json.loads(encoded)
+    if decoded == base_doc:
+        raise ValueError("mutation produced no change")
+    return encoded
 
 
 def generate_revisions(base_doc, out_dir):
@@ -378,9 +1318,12 @@ def generate_revisions(base_doc, out_dir):
             )
             continue
         revision, description = result
+        try:
+            encoded = _validate_revision(base_doc, revision)
+        except ValueError as exc:
+            raise RuntimeError("%s: invalid generated revision: %s" % (variant, exc))
         path = out_dir / (variant + ".json")
-        with path.open("w", encoding="utf-8") as handle:
-            json.dump(revision, handle, separators=(",", ":"), ensure_ascii=False)
+        path.write_text(encoded, encoding="utf-8")
         results.append(
             {
                 "variant": variant,

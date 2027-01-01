@@ -863,13 +863,73 @@ def build_report(metadata, pair_results, spec_metadata, aggregate):
         )
     )
     lines.append("")
+    lines.append("### Public mutation coverage summary")
+    lines.append("")
+    mutation_rows = []
+    for variant, title in [(name, label) for name, label, _fn in mutations.MUTATIONS]:
+        applicable_specs = []
+        for spec in spec_metadata:
+            for revision in spec["revisions"]:
+                if revision["variant"] == variant and revision["applicable"]:
+                    applicable_specs.append(spec["id"])
+                    break
+        pairs = [
+            pair
+            for pair in pair_results
+            if pair.get("kind") == "public" and pair.get("variant") == variant
+        ]
+        blood_total = sum(pair["comparison"]["bloodoas_findings"] for pair in pairs)
+        oas_total = sum(pair["comparison"]["oasdiff_findings"] for pair in pairs)
+        matched_total = sum(pair["comparison"]["matched_keys_count"] for pair in pairs)
+        oas_only_total = sum(pair["comparison"]["oasdiff_only_keys_count"] for pair in pairs)
+        blood_only_total = sum(pair["comparison"]["bloodoas_only_keys_count"] for pair in pairs)
+        mutation_rows.append(
+            [
+                "`%s`" % variant,
+                esc(title),
+                "%d/%d%s"
+                % (
+                    len(applicable_specs),
+                    len(spec_metadata),
+                    " (%s)" % ", ".join("`%s`" % name for name in applicable_specs)
+                    if applicable_specs
+                    else "",
+                ),
+                fmt_int(len(pairs)),
+                fmt_int(blood_total),
+                fmt_int(oas_total),
+                fmt_int(matched_total),
+                fmt_int(oas_only_total),
+                fmt_int(blood_only_total),
+            ]
+        )
+    lines.append(
+        md_table(
+            [
+                "Variant",
+                "Mutation",
+                "Applicable specs",
+                "Pairs",
+                "BloodOAS findings",
+                "oasdiff findings",
+                "Matched keys",
+                "oasdiff-only keys",
+                "BloodOAS-only keys",
+            ],
+            mutation_rows,
+        )
+    )
+    lines.append("")
     lines.append(
         "Mutation rules are deterministic: walk paths in document order and HTTP methods in fixed order "
         "(`get`, `put`, `post`, `delete`, `options`, `head`, `patch`, `trace`), inspect responses in status "
         "order (`200`, `201`, then lexicographic), and pick the first matching property/parameter (sorted "
-        "lexicographically where a choice is needed). Response mutations clone a local `$ref` target into "
-        "the response before editing so the change stays scoped to that response where possible. "
-        "No randomness, timestamps, or network state affect revision bytes."
+        "lexicographically where a choice is needed). Response and request body mutations resolve and clone "
+        "local `$ref` targets before editing so the change stays scoped to that operation where possible. "
+        "Every generated revision is validated before it is written (JSON object, preserved OpenAPI version, "
+        "`info` and `paths`, JSON serialization round-trip, and difference from the base spec). A mutation "
+        "with no applicable target in a pinned spec is recorded as not applicable instead of fabricating a "
+        "revision. No randomness, timestamps, or network state affect revision bytes."
     )
     lines.append("")
     lines.append(
@@ -878,8 +938,9 @@ def build_report(metadata, pair_results, spec_metadata, aggregate):
         "difference between BloodOAS `operation-removed` and oasdiff's deprecation-aware "
         "`api-removed-without-deprecation`. Petstore is the OpenAPI Generator sample, not the Swagger Petstore "
         "YAML, so it stays JSON-parseable with the Python standard library. Stripe is the same upstream spec "
-        "family used by `bench/run.sh` but pinned to a commit here. The mutation set covers only six "
-        "deterministic changes per public spec; the checked-in fixtures exercise the wider BloodOAS rule set."
+        "family used by `bench/run.sh` but pinned to a commit here. The mutation corpus has %d deterministic "
+        "mutations per public spec, applied only where an applicable target exists; the checked-in fixtures "
+        "exercise the wider BloodOAS rule set." % len(mutations.MUTATIONS)
     )
     lines.append("")
 

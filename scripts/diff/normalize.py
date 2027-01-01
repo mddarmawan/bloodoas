@@ -200,12 +200,64 @@ def blood_entries(finding):
     elif rule == "request-property-constraint-tightened":
         prop = normalize_prop_bos(_bos_property(subject) or "")
         add(rule, _prop_target(prop, "request"))
-    elif rule == "response-property-became-nullable":
-        prop = normalize_prop_bos(_bos_property(subject) or "")
-        add(rule, _prop_target(prop, "response", status))
+    elif rule == "request-body-constraint-tightened":
+        prop = _bos_property(subject)
+        if prop:
+            target = _prop_target(normalize_prop_bos(prop), "request")
+            add(rule, target)
+            # oasdiff reports array-item property constraints under its
+            # request-property family; both describe the same schema node.
+            add("request-property-constraint-tightened", target)
+        else:
+            add(rule, "request:schema")
+    elif rule == "request-body-nullable-changed":
+        prop = _bos_property(subject)
+        if prop:
+            target = _prop_target(normalize_prop_bos(prop), "request")
+            add(rule, target)
+            add("nullable-changed", target)
+        else:
+            add(rule, "request:schema")
+    elif rule in ("response-property-became-nullable", "response-body-became-nullable"):
+        prop = _bos_property(subject)
+        if prop:
+            target = _prop_target(normalize_prop_bos(prop), "response", status)
+            add(rule, target)
+            if rule == "response-body-became-nullable":
+                add("response-property-became-nullable", target)
+        else:
+            add(rule, "response:%s:schema" % (status or "?"))
+            # oasdiff omits the status code from response-body nullability text.
+            add(rule, "response:?:schema")
+    elif rule == "response-body-constraint-loosened":
+        prop = _bos_property(subject)
+        if prop:
+            target = _prop_target(normalize_prop_bos(prop), "response", status)
+            add(rule, target)
+            add("response-property-constraint-loosened", target)
+        else:
+            add(rule, "response:%s:schema" % (status or "?"))
+            # oasdiff omits the status code from response-body constraint text.
+            add(rule, "response:?:schema")
+    elif rule == "response-additional-properties-widened":
+        prop = _bos_property(subject)
+        if prop:
+            add(
+                rule,
+                "%s:additionalProperties"
+                % _prop_target(normalize_prop_bos(prop), "response", status),
+            )
+        else:
+            add(rule, "response:%s:schema:additionalProperties" % (status or "?"))
+    elif rule == "response-header-constraint-loosened":
+        header = _bos_header(subject) or ""
+        add(rule, "response:%s:header:%s" % (status or "?", header))
+    elif rule == "parameter-nullable-changed":
+        loc, name = _bos_param(subject)
+        add(rule, "param:%s:%s" % (loc, name))
     elif rule == "request-body-removed":
         add(rule, "request:body")
-    elif rule == "union-branch-removed":
+    elif rule in ("union-branch-removed", "union-branch-added"):
         keyword = _first(r"\b(oneOf|anyOf)\b", subject) or "oneOf"
         prop_match = re.search(r"property '([^']+)'", subject)
         if prop_match:
@@ -360,7 +412,8 @@ def _oas_response_prop(text):
     patterns = (
         r"`([^`]+)`\s+response(?:'s)? property",
         r"`([^`]+)`\s+response(?:'s)?\s+property",
-        r"the response property\s+`([^`]+)`",
+        r"`([^`]+)`\s+response (?:optional |required )?property",
+        r"the response (?:optional |required )?property\s+`([^`]+)`",
         r"the required property\s+`([^`]+)`",
         r"to the\s+`([^`]+)`\s+response property",
     )
@@ -477,9 +530,29 @@ def oasdiff_entries(finding):
     if oid == "response-property-became-nullable":
         add_prop("response-property-became-nullable", _oas_response_prop(text), "response", _oas_status(text))
         return entries
-    if oid in ("request-property-became-not-nullable", "response-property-became-not-nullable",
-               "request-parameter-became-not-nullable", "request-body-became-not-nullable"):
+    if oid == "response-body-became-nullable":
+        add(
+            "response-body-became-nullable",
+            "response:%s:schema" % (_oas_status(text) or "?"),
+        )
+        return entries
+    if oid == "request-body-became-not-nullable":
+        add("request-body-nullable-changed", "request:schema")
+        return entries
+    if oid == "request-parameter-became-not-nullable":
+        loc, name = _oas_param(text)
+        add("parameter-nullable-changed", "param:%s:%s" % (loc, name))
+        return entries
+    if oid == "request-property-became-not-nullable":
         add_prop("nullable-changed", _oas_request_prop(text), "request", None)
+        return entries
+    if oid == "response-property-became-not-nullable":
+        add_prop(
+            "nullable-changed",
+            _oas_response_prop(text),
+            "response",
+            _oas_status(text),
+        )
         return entries
     if oid in ("request-property-type-changed", "request-property-format-changed"):
         is_format = oid == "request-property-format-changed" or bool(
@@ -556,9 +629,76 @@ def oasdiff_entries(finding):
         return entries
     if oid.startswith("response-property-") and any(
         token in oid
-        for token in ("min-", "max-", "pattern-", "multiple-of", "exclusive-")
+        for token in (
+            "min-",
+            "max-",
+            "pattern-",
+            "multiple-of",
+            "exclusive-",
+            "unique-items",
+        )
     ):
         add_prop("response-property-constraint-loosened", _oas_response_prop(text), "response", _oas_status(text))
+        return entries
+    if oid.startswith("request-body-") and any(
+        token in oid
+        for token in (
+            "min-",
+            "max-",
+            "pattern-",
+            "multiple-of",
+            "exclusive-",
+            "unique-items",
+        )
+    ):
+        add("request-body-constraint-tightened", "request:schema")
+        return entries
+    if oid.startswith("response-body-") and any(
+        token in oid
+        for token in (
+            "min-",
+            "max-",
+            "pattern-",
+            "multiple-of",
+            "exclusive-",
+            "unique-items",
+        )
+    ):
+        add(
+            "response-body-constraint-loosened",
+            "response:%s:schema" % (_oas_status(text) or "?"),
+        )
+        return entries
+    if oid.startswith("response-header-") and any(
+        token in oid
+        for token in (
+            "min-",
+            "max-",
+            "pattern-",
+            "multiple-of",
+            "exclusive-",
+            "unique-items",
+        )
+    ):
+        add(
+            "response-header-constraint-loosened",
+            "response:%s:header:%s"
+            % (_oas_status(text) or "?", _oas_header(text) or ""),
+        )
+        return entries
+    if oid == "response-body-additional-properties-widened":
+        add(
+            "response-additional-properties-widened",
+            "response:%s:schema:additionalProperties" % (_oas_status(text) or "?"),
+        )
+        return entries
+    if oid == "response-property-additional-properties-widened":
+        prop = _oas_response_prop(text) or ""
+        add(
+            "response-additional-properties-widened",
+            "%s:additionalProperties"
+            % _prop_target(prop, "response", _oas_status(text)),
+        )
         return entries
     if oid in ("request-body-media-type-removed", "request-body-media-type-added"):
         add("media-type-removed", _media_target(_oas_media(text) or "", "request"))
@@ -604,6 +744,33 @@ def oasdiff_entries(finding):
         add(
             "union-branch-removed",
             "response:%s:schema:%s" % (_oas_status(text) or "?", keyword),
+        )
+        return entries
+    if oid in ("response-body-one-of-added", "response-body-any-of-added"):
+        keyword = "oneOf" if "one-of" in oid else "anyOf"
+        add(
+            "union-branch-added",
+            "response:%s:schema:%s" % (_oas_status(text) or "?", keyword),
+        )
+        return entries
+    if oid in ("response-property-one-of-added", "response-property-any-of-added"):
+        keyword = "oneOf" if "one-of" in oid else "anyOf"
+        prop = _oas_response_prop(text) or ""
+        add(
+            "union-branch-added",
+            "%s:%s"
+            % (_prop_target(prop, "response", _oas_status(text)), keyword),
+        )
+        return entries
+    if oid in (
+        "request-property-one-of-removed",
+        "request-property-any-of-removed",
+    ):
+        keyword = "oneOf" if "one-of" in oid else "anyOf"
+        prop = _oas_request_prop(text) or ""
+        add(
+            "union-branch-removed",
+            "%s:%s" % (_prop_target(prop, "request"), keyword),
         )
         return entries
     if oid == "request-body-removed":
@@ -837,6 +1004,14 @@ _EXPECTED_MATCH = {
     "response-property-enum-widened",
     "request-property-read-only-added",
     "response-property-constraint-loosened",
+    "request-body-constraint-tightened",
+    "response-body-constraint-loosened",
+    "response-additional-properties-widened",
+    "response-header-constraint-loosened",
+    "union-branch-added",
+    "response-body-became-nullable",
+    "request-body-nullable-changed",
+    "parameter-nullable-changed",
 }
 
 
