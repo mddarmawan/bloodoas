@@ -35,6 +35,16 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     append_findings(mut findings, schema.nullable_changed)
     check_request_body_required_added(old, new, ops, mut findings)
     check_media_type_removed(old, new, ops, mut findings)
+    append_findings(mut findings, schema.format_changed)
+    append_findings(mut findings, schema.response_required_removed)
+    append_findings(mut findings, schema.constraint_tightened)
+    check_response_header_removed(old, new, ops, mut findings)
+    check_parameter_enum_removed(old, new, ops, mut findings)
+    append_findings(mut findings, schema.response_nullable_added)
+    check_parameter_type_changed(old, new, ops, mut findings)
+    check_parameter_format_changed(old, new, ops, mut findings)
+    check_parameter_constraint_tightened(old, new, ops, mut findings)
+    check_request_body_removed(old, new, ops, mut findings)
     findings
 }
 
@@ -376,6 +386,86 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 rule: f.rule.clone(),
                 subject: f.subject.clone(),
                 action: "restored the media type from the base spec",
+            })
+        } else if f.rule == "response-header-removed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the response header from the base spec",
+            })
+        } else if f.rule == "response-property-required-removed" {
+            let next = fix_response_property_required_removed(move fixed, f.pointer, f.field)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "made the response property required again",
+            })
+        } else if f.rule == "parameter-enum-values-removed" {
+            let next = fix_enum_values_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored removed parameter enum values from the base spec",
+            })
+        } else if f.rule == "property-format-changed" {
+            let next = fix_property_format_changed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the property format from the base spec",
+            })
+        } else if f.rule == "request-property-constraint-tightened" {
+            let next = fix_request_property_constraint_tightened(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the request property constraints from the base spec",
+            })
+        } else if f.rule == "response-property-became-nullable" {
+            let next = fix_response_property_became_nullable(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "disallowed null on the response property again",
+            })
+        } else if f.rule == "parameter-type-changed" {
+            let next = fix_parameter_type_changed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the parameter type from the base spec",
+            })
+        } else if f.rule == "parameter-format-changed" {
+            let next = fix_property_format_changed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the parameter format from the base spec",
+            })
+        } else if f.rule == "parameter-constraint-tightened" {
+            let next = fix_request_property_constraint_tightened(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the parameter constraints from the base spec",
+            })
+        } else if f.rule == "request-body-removed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the request body from the base spec",
             })
         }
     }
@@ -800,6 +890,10 @@ pub struct SchemaFindings {
     pub request_removed: Vec<Finding>,
     pub enum_removed: Vec<Finding>,
     pub nullable_changed: Vec<Finding>,
+    pub format_changed: Vec<Finding>,
+    pub response_required_removed: Vec<Finding>,
+    pub constraint_tightened: Vec<Finding>,
+    pub response_nullable_added: Vec<Finding>,
 }
 
 priv fn append_findings(mut findings: Vec<Finding>, list: Vec<Finding>) {
@@ -817,6 +911,10 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
     let request_removed: Vec<Finding> = []
     let enum_removed: Vec<Finding> = []
     let nullable_changed: Vec<Finding> = []
+    let format_changed: Vec<Finding> = []
+    let response_required_removed: Vec<Finding> = []
+    let constraint_tightened: Vec<Finding> = []
+    let response_nullable_added: Vec<Finding> = []
     for op in ops {
         let old_uses = collect_schemas(old, op.old_path, op.method)
         let new_uses = collect_schemas(new, op.path, op.method)
@@ -837,10 +935,29 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
                 eval_request_property_removed(op, ou, nu2, old_props, new_props, mut request_removed)
                 check_enum_pair(old, new, op, ou, nu2, old_props, new_props, mut enum_removed)
                 check_nullable_pair(old, new, op, ou, nu2, old_props, new_props, mut nullable_changed)
+                check_format_pair(old, new, op, ou, nu2, old_props, new_props, mut format_changed)
+                eval_response_property_required_removed(
+                    old, new, op, ou, nu2, old_props, new_props, mut response_required_removed
+                )
+                check_constraint_pair(old, new, op, ou, nu2, old_props, new_props, mut constraint_tightened)
+                check_response_nullable_pair(
+                    old, new, op, ou, nu2, old_props, new_props, mut response_nullable_added
+                )
             }
         }
     }
-    SchemaFindings { required_added, response_removed, type_changed, request_removed, enum_removed, nullable_changed }
+    SchemaFindings {
+        required_added,
+        response_removed,
+        type_changed,
+        request_removed,
+        enum_removed,
+        nullable_changed,
+        format_changed,
+        response_required_removed,
+        constraint_tightened,
+        response_nullable_added,
+    }
 }
 
 priv fn param_name_elsewhere(params: Vec<ParamUse>, name: str, location: str) -> bool {
@@ -984,4 +1101,742 @@ priv fn fix_media_type_removed(old: Value, move cur: Value, old_ptr: str, new_pt
     if old_opt is .None { return cur }
     let old_value = old_opt ?? .Null
     pointer_set(cur, new_ptr, old_value)
+}
+
+// ---------------------------------------------------------------------------
+// Response headers, required response properties, parameter enums, formats and constraints
+// ---------------------------------------------------------------------------
+
+priv fn resolved_response_ptr(spec: Value, path: str, method: str, code: str) -> str {
+    let raw = "${operation_pointer(path, method)}/responses/${pointer_escape(code)}"
+    resolve_pointer(spec, raw) ?? raw.clone()
+}
+
+priv fn check_response_header_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let verb = method_upper(op.method)
+        let old_op = op_in(old, op.old_path, op.method)
+        let new_op = op_in(new, op.path, op.method)
+        let old_responses = map_get(old_op, "responses") ?? .Null
+        let new_responses = map_get(new_op, "responses") ?? .Null
+        if old_responses is .Map { entries } {
+            for re in entries {
+                if re.key.starts_with("x-") { continue }
+                if !map_has(new_responses, re.key) { continue }
+                let old_resp_ptr = resolved_response_ptr(old, op.old_path, op.method, re.key)
+                let new_resp_ptr = resolved_response_ptr(new, op.path, op.method, re.key)
+                let old_resp = pointer_get(old, old_resp_ptr) ?? .Null
+                let new_resp = pointer_get(new, new_resp_ptr) ?? .Null
+                if !(old_resp is .Map { .. }) || !(new_resp is .Map { .. }) { continue }
+                let old_headers = map_get(old_resp, "headers") ?? .Null
+                let new_headers = map_get(new_resp, "headers") ?? .Null
+                if old_headers is .Map { entries: hdrs } {
+                    for h in hdrs {
+                        if h.key.starts_with("x-") { continue }
+                        if map_has(new_headers, h.key) { continue }
+                        let esc = pointer_escape(h.key)
+                        let subject = "$verb ${op.path} response ${re.key} header '${h.key}' removed"
+                        findings.push(Finding {
+                            rule: "response-header-removed",
+                            severity: .Error,
+                            path: op.path.clone(),
+                            old_path: op.old_path.clone(),
+                            method: op.method.clone(),
+                            response_code: re.key.clone(),
+                            field: h.key.clone(),
+                            pointer: "${new_resp_ptr}/headers/${esc}",
+                            old_pointer: "${old_resp_ptr}/headers/${esc}",
+                            subject,
+                            message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) was removed; clients that read it lose a documented header. Run `bloodoas fix` to restore it.",
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn check_format_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    old_props: Vec<PropUse>,
+    new_props: Vec<PropUse>,
+    mut findings: Vec<Finding>,
+) {
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    for pe in old_props {
+        let found = find_prop(new_props, pe.name)
+        if found is .Some(np) {
+            let name = pe.name.clone()
+            let old_ptr = pe.pointer.clone()
+            let new_ptr = np.pointer.clone()
+            let old_node = pointer_get(old, old_ptr) ?? .Null
+            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let old_fmt = str_or_empty(map_get(old_node, "format") ?? .Null)
+            let new_fmt = str_or_empty(map_get(new_node, "format") ?? .Null)
+            if new_fmt.len() == 0 || old_fmt == new_fmt { continue }
+            let old_label = if old_fmt.len() == 0 { "none" } else { old_fmt.clone() }
+            let verb = method_upper(op.method)
+            let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
+            let subject = "$verb ${op.path} $where_text property '$name' format changed ($old_label -> $new_fmt)"
+            let change_text = if old_fmt.len() == 0 {
+                "added format '$new_fmt'"
+            } else {
+                "changed format from '$old_fmt' to '$new_fmt'"
+            }
+            findings.push(Finding {
+                rule: "property-format-changed",
+                severity: .Error,
+                path: op.path.clone(),
+                old_path: op.old_path.clone(),
+                method: op.method.clone(),
+                response_code: ou.response_code.clone(),
+                field: name.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Property '$name' on $verb ${op.path} ($where_text) $change_text; clients that parse or serialize that format can break. Run `bloodoas fix` to restore the base format.",
+            })
+        }
+    }
+}
+
+priv fn fix_property_format_changed(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
+    let old_node = pointer_get(old, old_ptr) ?? .Null
+    let old_fmt = str_or_empty(map_get(old_node, "format") ?? .Null)
+    let new_opt = pointer_get(cur, new_ptr)
+    if new_opt is .None { return cur }
+    let new_node = new_opt ?? .Null
+    let updated = if old_fmt.len() == 0 {
+        map_remove(new_node, "format")
+    } else {
+        map_set(new_node, "format", .Str { s: old_fmt })
+    }
+    pointer_set(cur, new_ptr, updated)
+}
+
+priv fn eval_response_property_required_removed(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    old_props: Vec<PropUse>,
+    new_props: Vec<PropUse>,
+    mut out: Vec<Finding>,
+) {
+    if ou.response_code == "" { return }
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    let old_req = effective_required(old, ou.pointer)
+    let new_req = effective_required(new, nu.pointer)
+    for pe in old_props {
+        if !req_has(old_req, pe.name) { continue }
+        if req_has(new_req, pe.name) { continue }
+        // A removed property is reported by response-property-removed instead.
+        if !prop_has(new_props, pe.name) { continue }
+        let name = pe.name.clone()
+        let verb = method_upper(op.method)
+        let subject = "$verb ${op.path} response ${ou.response_code} property '$name' is no longer required"
+        out.push(Finding {
+            rule: "response-property-required-removed",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: ou.response_code.clone(),
+            field: name.clone(),
+            pointer: nu.pointer.clone(),
+            old_pointer: ou.pointer.clone(),
+            subject,
+            message: "Response property '$name' of $verb ${op.path} (${ou.response_code}) is no longer required; clients that assume it is always present can break. Run `bloodoas fix` to make it required again.",
+        })
+    }
+}
+
+priv fn fix_response_property_required_removed(move cur: Value, pointer: str, field: str) -> Value {
+    let schema_opt = pointer_get(cur, pointer)
+    if schema_opt is .None { return cur }
+    let schema = schema_opt ?? .Null
+    let existing = string_list(map_get(schema, "required") ?? .Null)
+    if string_list_has(existing, field) { return cur }
+    let req_vals: Vec<Value> = []
+    for r in existing {
+        req_vals.push(.Str { s: r.clone() })
+    }
+    req_vals.push(.Str { s: field.clone() })
+    let schema2 = map_set(schema, "required", .Seq { items: req_vals })
+    pointer_set(cur, pointer, schema2)
+}
+
+priv fn param_schema_ptr(spec: Value, param_ptr: str) -> Option<str> {
+    let param_opt = pointer_get(spec, param_ptr)
+    if param_opt is .None { return .None }
+    let param = param_opt ?? .Null
+    if !(param is .Map { .. }) { return .None }
+    if map_has(param, "schema") {
+        let raw = "${param_ptr}/schema"
+        return .Some(resolve_pointer(spec, raw) ?? raw.clone())
+    }
+    if map_has(param, "enum") {
+        return .Some(param_ptr.clone())
+    }
+    .None
+}
+
+priv fn check_parameter_enum_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let old_params = collect_parameters(old, op.old_path, op.method)
+        let new_params = collect_parameters(new, op.path, op.method)
+        for prev in old_params {
+            let found = find_param(new_params, prev.name, prev.location)
+            if found is .Some(np) {
+                let old_ptr_opt = param_schema_ptr(old, prev.pointer)
+                let new_ptr_opt = param_schema_ptr(new, np.pointer)
+                if old_ptr_opt is .Some(old_ptr) {
+                    if new_ptr_opt is .Some(new_ptr) {
+                        let old_node = pointer_get(old, old_ptr) ?? .Null
+                        let new_node = pointer_get(new, new_ptr) ?? .Null
+                        let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
+                        let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
+                        if old_enum.len() == 0 || new_enum.len() == 0 { continue }
+                        let missing: Vec<Value> = []
+                        for v in old_enum {
+                            if !enum_has(new_enum, v) { missing.push(v.clone()) }
+                        }
+                        if missing.len() == 0 { continue }
+                        let missing_labels: Vec<str> = []
+                        for m in missing {
+                            missing_labels.push(enum_label(m))
+                        }
+                        let missing_text = std.text.join(missing_labels, ", ")
+                        let verb = method_upper(op.method)
+                        let subject = "$verb ${op.path} parameter '${prev.name}' (${prev.location}) enum removed values: $missing_text"
+                        findings.push(Finding {
+                            rule: "parameter-enum-values-removed",
+                            severity: .Error,
+                            path: op.path.clone(),
+                            old_path: op.old_path.clone(),
+                            method: op.method.clone(),
+                            response_code: "",
+                            field: prev.name.clone(),
+                            pointer: new_ptr.clone(),
+                            old_pointer: old_ptr.clone(),
+                            subject,
+                            message: "Parameter '${prev.name}' (${prev.location}) of $verb ${op.path} no longer allows: $missing_text; clients that send those values get a validation error. Run `bloodoas fix` to restore them.",
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@derive(Eq, Show)
+pub struct ConstraintChange {
+    pub key: str,
+    pub had_old: bool,
+    pub old_value: Value,
+    pub label: str,
+}
+
+priv fn number_of(v: Value) -> Option<f64> {
+    match v {
+        .Int { n } => .Some(n.to_f64()),
+        .Float { n } => .Some(n),
+        _ => .None,
+    }
+}
+
+priv fn constraint_text(v: Value) -> str {
+    match v {
+        .Null => "(unset)",
+        _ => scalar_text(v),
+    }
+}
+
+priv fn is_false_bool(v: Value) -> bool {
+    match v {
+        .Bool { b } => !b,
+        _ => false,
+    }
+}
+
+priv fn is_one_number(v: Value) -> bool {
+    match v {
+        .Int { n } => n == 1,
+        .Float { n } => n == 1.0,
+        _ => false,
+    }
+}
+
+priv fn multiple_of_relaxed(old_v: Value, new_v: Value) -> bool {
+    match old_v {
+        .Int { n: old_n } => match new_v {
+            .Int { n: new_n } => {
+                if new_n == 0 { return false }
+                return old_n % new_n == 0
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+priv fn pattern_change(old_node: Value, new_node: Value) -> Option<ConstraintChange> {
+    let old_text = str_or_empty(map_get(old_node, "pattern") ?? .Null)
+    let new_text = str_or_empty(map_get(new_node, "pattern") ?? .Null)
+    if new_text.len() == 0 || old_text == new_text { return .None }
+    let old_label = if old_text.len() == 0 { "(unset)" } else { old_text.clone() }
+    .Some(ConstraintChange {
+        key: "pattern",
+        had_old: old_text.len() > 0,
+        old_value: .Str { s: old_text },
+        label: "pattern ${old_label} -> ${new_text}",
+    })
+}
+
+priv fn bound_change(old_node: Value, new_node: Value, key: str, lower: bool) -> Option<ConstraintChange> {
+    let new_v = match map_get(new_node, key) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let old_opt = map_get(old_node, key)
+    match old_opt {
+        .None => .Some(ConstraintChange {
+            key: key.clone(),
+            had_old: false,
+            old_value: .Null,
+            label: "$key (unset) -> ${constraint_text(new_v)}",
+        }),
+        .Some(old_v) => {
+            if old_v == new_v { return .None }
+            let o = number_of(old_v)
+            let n = number_of(new_v)
+            let tightened = if o is .Some(ov) {
+                if n is .Some(nv) {
+                    if lower { nv > ov } else { nv < ov }
+                } else {
+                    true
+                }
+            } else {
+                true
+            }
+            if !tightened { return .None }
+            .Some(ConstraintChange {
+                key: key.clone(),
+                had_old: true,
+                old_value: old_v.clone(),
+                label: "$key ${constraint_text(old_v)} -> ${constraint_text(new_v)}",
+            })
+        }
+    }
+}
+
+priv fn exclusive_change(old_node: Value, new_node: Value, key: str, lower: bool) -> Option<ConstraintChange> {
+    let new_v = match map_get(new_node, key) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    if is_false_bool(new_v) { return .None }
+    let old_opt = map_get(old_node, key)
+    match old_opt {
+        .None => .Some(ConstraintChange {
+            key: key.clone(),
+            had_old: false,
+            old_value: .Null,
+            label: "$key (unset) -> ${constraint_text(new_v)}",
+        }),
+        .Some(old_v) => {
+            if old_v == new_v { return .None }
+            if !is_false_bool(old_v) {
+                let o = number_of(old_v)
+                let n = number_of(new_v)
+                if o is .Some(ov) {
+                    if n is .Some(nv) {
+                        let tighter = if lower { nv > ov } else { nv < ov }
+                        if !tighter { return .None }
+                    }
+                }
+            }
+            .Some(ConstraintChange {
+                key: key.clone(),
+                had_old: true,
+                old_value: old_v.clone(),
+                label: "$key ${constraint_text(old_v)} -> ${constraint_text(new_v)}",
+            })
+        }
+    }
+}
+
+priv fn multiple_of_change(old_node: Value, new_node: Value) -> Option<ConstraintChange> {
+    let new_v = match map_get(new_node, "multipleOf") {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let old_opt = map_get(old_node, "multipleOf")
+    match old_opt {
+        .None => {
+            if is_one_number(new_v) { return .None }
+            .Some(ConstraintChange {
+                key: "multipleOf",
+                had_old: false,
+                old_value: .Null,
+                label: "multipleOf (unset) -> ${constraint_text(new_v)}",
+            })
+        },
+        .Some(old_v) => {
+            if old_v == new_v { return .None }
+            if multiple_of_relaxed(old_v, new_v) { return .None }
+            .Some(ConstraintChange {
+                key: "multipleOf",
+                had_old: true,
+                old_value: old_v.clone(),
+                label: "multipleOf ${constraint_text(old_v)} -> ${constraint_text(new_v)}",
+            })
+        }
+    }
+}
+
+priv fn tightened_constraints(old_node: Value, new_node: Value) -> Vec<ConstraintChange> {
+    let out: Vec<ConstraintChange> = []
+    let p = pattern_change(old_node, new_node)
+    if p is .Some(c) { out.push(c) }
+    let min_len = bound_change(old_node, new_node, "minLength", true)
+    if min_len is .Some(c) { out.push(c) }
+    let max_len = bound_change(old_node, new_node, "maxLength", false)
+    if max_len is .Some(c) { out.push(c) }
+    let minimum = bound_change(old_node, new_node, "minimum", true)
+    if minimum is .Some(c) { out.push(c) }
+    let maximum = bound_change(old_node, new_node, "maximum", false)
+    if maximum is .Some(c) { out.push(c) }
+    let ex_min = exclusive_change(old_node, new_node, "exclusiveMinimum", true)
+    if ex_min is .Some(c) { out.push(c) }
+    let ex_max = exclusive_change(old_node, new_node, "exclusiveMaximum", false)
+    if ex_max is .Some(c) { out.push(c) }
+    let mult = multiple_of_change(old_node, new_node)
+    if mult is .Some(c) { out.push(c) }
+    out
+}
+
+priv fn check_constraint_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    old_props: Vec<PropUse>,
+    new_props: Vec<PropUse>,
+    mut findings: Vec<Finding>,
+) {
+    if ou.response_code != "" { return }
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    for pe in old_props {
+        let found = find_prop(new_props, pe.name)
+        if found is .Some(np) {
+            let name = pe.name.clone()
+            let old_ptr = pe.pointer.clone()
+            let new_ptr = np.pointer.clone()
+            let old_node = pointer_get(old, old_ptr) ?? .Null
+            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let changes = tightened_constraints(old_node, new_node)
+            if changes.len() == 0 { continue }
+            let labels: Vec<str> = []
+            for c in changes {
+                labels.push(c.label.clone())
+            }
+            let change_text = std.text.join(labels, ", ")
+            let verb = method_upper(op.method)
+            let subject = "$verb ${op.path} request property '$name' constraints tightened: $change_text"
+            findings.push(Finding {
+                rule: "request-property-constraint-tightened",
+                severity: .Error,
+                path: op.path.clone(),
+                old_path: op.old_path.clone(),
+                method: op.method.clone(),
+                response_code: "",
+                field: name.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Request property '$name' on $verb ${op.path} tightened validation constraints: $change_text; clients that send values accepted before can now fail validation. Run `bloodoas fix` to restore the base constraints.",
+            })
+        }
+    }
+}
+
+priv fn fix_request_property_constraint_tightened(
+    old: Value,
+    move cur: Value,
+    old_ptr: str,
+    new_ptr: str,
+) -> Value {
+    let old_node = pointer_get(old, old_ptr) ?? .Null
+    let new_opt = pointer_get(cur, new_ptr)
+    if new_opt is .None { return cur }
+    let new_node = new_opt ?? .Null
+    let changes = tightened_constraints(old_node, new_node)
+    let updated = new_node
+    for c in changes {
+        if c.had_old {
+            updated = map_set(updated, c.key, c.old_value.clone())
+        } else {
+            updated = map_remove(updated, c.key)
+        }
+    }
+    pointer_set(cur, new_ptr, updated)
+}
+
+priv fn check_response_nullable_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    old_props: Vec<PropUse>,
+    new_props: Vec<PropUse>,
+    mut findings: Vec<Finding>,
+) {
+    if ou.response_code == "" { return }
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    for pe in old_props {
+        let found = find_prop(new_props, pe.name)
+        if found is .Some(np) {
+            let name = pe.name.clone()
+            let old_ptr = pe.pointer.clone()
+            let new_ptr = np.pointer.clone()
+            let old_node = pointer_get(old, old_ptr) ?? .Null
+            let new_node = pointer_get(new, new_ptr) ?? .Null
+            if allows_null(old_node) || !allows_null(new_node) { continue }
+            let verb = method_upper(op.method)
+            let subject = "$verb ${op.path} response ${ou.response_code} property '$name' became nullable"
+            findings.push(Finding {
+                rule: "response-property-became-nullable",
+                severity: .Error,
+                path: op.path.clone(),
+                old_path: op.old_path.clone(),
+                method: op.method.clone(),
+                response_code: ou.response_code.clone(),
+                field: name.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Response property '$name' of $verb ${op.path} (${ou.response_code}) can be null now but could not before; clients that assume a non-null value can break. Run `bloodoas fix` to disallow null again.",
+            })
+        }
+    }
+}
+
+priv fn strip_null_from_type(node: Value) -> Value {
+    let type_opt = map_get(node, "type")
+    match type_opt {
+        .Some(tv) => match tv {
+            .Seq { items } => {
+                let kept: Vec<Value> = []
+                for it in items {
+                    if it is .Str { s } {
+                        if s != "null" { kept.push(it.clone()) }
+                    } else {
+                        kept.push(it.clone())
+                    }
+                }
+                if kept.len() == 0 { return map_remove(node, "type") }
+                if kept.len() == 1 {
+                    match kept[0] {
+                        .Str { s } => return map_set(node, "type", .Str { s: s.clone() }),
+                        _ => {},
+                    }
+                }
+                map_set(node, "type", .Seq { items: kept })
+            },
+            _ => node,
+        },
+        .None => node,
+    }
+}
+
+priv fn fix_response_property_became_nullable(
+    old: Value,
+    move cur: Value,
+    old_ptr: str,
+    new_ptr: str,
+) -> Value {
+    let old_node = pointer_get(old, old_ptr) ?? .Null
+    let new_opt = pointer_get(cur, new_ptr)
+    if new_opt is .None { return cur }
+    let new_node = new_opt ?? .Null
+    let updated = match map_get(old_node, "nullable") {
+        .Some(nv) => map_set(new_node, "nullable", nv.clone()),
+        .None => map_remove(new_node, "nullable"),
+    }
+    let updated2 = match map_get(old_node, "type") {
+        .Some(tv) => map_set(updated, "type", tv.clone()),
+        .None => strip_null_from_type(updated),
+    }
+    pointer_set(cur, new_ptr, updated2)
+}
+
+priv fn check_parameter_type_changed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let old_params = collect_parameters(old, op.old_path, op.method)
+        let new_params = collect_parameters(new, op.path, op.method)
+        for prev in old_params {
+            let found = find_param(new_params, prev.name, prev.location)
+            if found is .Some(np) {
+                let old_ptr_opt = param_schema_ptr(old, prev.pointer)
+                let new_ptr_opt = param_schema_ptr(new, np.pointer)
+                if old_ptr_opt is .Some(old_ptr) {
+                    if new_ptr_opt is .Some(new_ptr) {
+                        let old_node = pointer_get(old, old_ptr) ?? .Null
+                        let new_node = pointer_get(new, new_ptr) ?? .Null
+                        let old_type = str_or_empty(map_get(old_node, "type") ?? .Null)
+                        let new_type = str_or_empty(map_get(new_node, "type") ?? .Null)
+                        if old_type.len() == 0 || new_type.len() == 0 || old_type == new_type { continue }
+                        let verb = method_upper(op.method)
+                        let subject = "$verb ${op.path} parameter '${prev.name}' (${prev.location}) type changed ($old_type -> $new_type)"
+                        findings.push(Finding {
+                            rule: "parameter-type-changed",
+                            severity: .Error,
+                            path: op.path.clone(),
+                            old_path: op.old_path.clone(),
+                            method: op.method.clone(),
+                            response_code: "",
+                            field: prev.name.clone(),
+                            pointer: new_ptr.clone(),
+                            old_pointer: old_ptr.clone(),
+                            subject,
+                            message: "Parameter '${prev.name}' (${prev.location}) of $verb ${op.path} changed type from $old_type to $new_type; clients that serialize the old type break. Run `bloodoas fix` to restore it.",
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn fix_parameter_type_changed(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
+    let old_node = pointer_get(old, old_ptr) ?? .Null
+    let old_type = match map_get(old_node, "type") {
+        .Some(v) => match v {
+            .Str { s } => s.clone(),
+            _ => return cur,
+        },
+        .None => return cur,
+    }
+    let new_opt = pointer_get(cur, new_ptr)
+    if new_opt is .None { return cur }
+    let new_node = new_opt ?? .Null
+    let updated = map_set(new_node, "type", .Str { s: old_type })
+    pointer_set(cur, new_ptr, updated)
+}
+
+priv fn check_parameter_format_changed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let old_params = collect_parameters(old, op.old_path, op.method)
+        let new_params = collect_parameters(new, op.path, op.method)
+        for prev in old_params {
+            let found = find_param(new_params, prev.name, prev.location)
+            if found is .Some(np) {
+                let old_ptr_opt = param_schema_ptr(old, prev.pointer)
+                let new_ptr_opt = param_schema_ptr(new, np.pointer)
+                if old_ptr_opt is .Some(old_ptr) {
+                    if new_ptr_opt is .Some(new_ptr) {
+                        let old_node = pointer_get(old, old_ptr) ?? .Null
+                        let new_node = pointer_get(new, new_ptr) ?? .Null
+                        let old_fmt = str_or_empty(map_get(old_node, "format") ?? .Null)
+                        let new_fmt = str_or_empty(map_get(new_node, "format") ?? .Null)
+                        if new_fmt.len() == 0 || old_fmt == new_fmt { continue }
+                        let old_label = if old_fmt.len() == 0 { "none" } else { old_fmt.clone() }
+                        let verb = method_upper(op.method)
+                        let subject = "$verb ${op.path} parameter '${prev.name}' (${prev.location}) format changed ($old_label -> $new_fmt)"
+                        findings.push(Finding {
+                            rule: "parameter-format-changed",
+                            severity: .Error,
+                            path: op.path.clone(),
+                            old_path: op.old_path.clone(),
+                            method: op.method.clone(),
+                            response_code: "",
+                            field: prev.name.clone(),
+                            pointer: new_ptr.clone(),
+                            old_pointer: old_ptr.clone(),
+                            subject,
+                            message: "Parameter '${prev.name}' (${prev.location}) of $verb ${op.path} changed format from $old_label to $new_fmt; clients that serialize or parse that format can break. Run `bloodoas fix` to restore it.",
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn check_parameter_constraint_tightened(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let old_params = collect_parameters(old, op.old_path, op.method)
+        let new_params = collect_parameters(new, op.path, op.method)
+        for prev in old_params {
+            let found = find_param(new_params, prev.name, prev.location)
+            if found is .Some(np) {
+                let old_ptr_opt = param_schema_ptr(old, prev.pointer)
+                let new_ptr_opt = param_schema_ptr(new, np.pointer)
+                if old_ptr_opt is .Some(old_ptr) {
+                    if new_ptr_opt is .Some(new_ptr) {
+                        let old_node = pointer_get(old, old_ptr) ?? .Null
+                        let new_node = pointer_get(new, new_ptr) ?? .Null
+                        let changes = tightened_constraints(old_node, new_node)
+                        if changes.len() == 0 { continue }
+                        let labels: Vec<str> = []
+                        for c in changes {
+                            labels.push(c.label.clone())
+                        }
+                        let change_text = std.text.join(labels, ", ")
+                        let verb = method_upper(op.method)
+                        let subject = "$verb ${op.path} parameter '${prev.name}' (${prev.location}) constraints tightened: $change_text"
+                        findings.push(Finding {
+                            rule: "parameter-constraint-tightened",
+                            severity: .Error,
+                            path: op.path.clone(),
+                            old_path: op.old_path.clone(),
+                            method: op.method.clone(),
+                            response_code: "",
+                            field: prev.name.clone(),
+                            pointer: new_ptr.clone(),
+                            old_pointer: old_ptr.clone(),
+                            subject,
+                            message: "Parameter '${prev.name}' (${prev.location}) of $verb ${op.path} tightened validation constraints: $change_text; clients that send values accepted before can now fail validation. Run `bloodoas fix` to restore the base constraints.",
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn check_request_body_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let old_rb_raw_ptr = "${operation_pointer(op.old_path, op.method)}/requestBody"
+        let old_rb_ptr = resolve_pointer(old, old_rb_raw_ptr) ?? old_rb_raw_ptr.clone()
+        let old_rb = pointer_get(old, old_rb_ptr) ?? .Null
+        if !(old_rb is .Map { .. }) { continue }
+        let new_rb_raw_ptr = "${operation_pointer(op.path, op.method)}/requestBody"
+        let new_rb_ptr = resolve_pointer(new, new_rb_raw_ptr) ?? new_rb_raw_ptr.clone()
+        let new_rb = pointer_get(new, new_rb_ptr) ?? .Null
+        if new_rb is .Map { .. } { continue }
+        let verb = method_upper(op.method)
+        let subject = "$verb ${op.path} request body was removed"
+        findings.push(Finding {
+            rule: "request-body-removed",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: "",
+            field: "requestBody",
+            pointer: new_rb_raw_ptr.clone(),
+            old_pointer: old_rb_ptr.clone(),
+            subject,
+            message: "Request body of $verb ${op.path} was removed; clients that send a body may get an error or lose the documented contract. Run `bloodoas fix` to restore it.",
+        })
+    }
 }

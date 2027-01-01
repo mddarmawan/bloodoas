@@ -398,3 +398,23 @@ pub fn enum_has(list: Vec<Value>, want: Value) -> bool {
     }
     false
 }
+
+/// Return a copy of `v` (a map) without `key`.
+pub fn map_remove(v: Value, key: str) -> Value {
+    if v is .Map { entries } {
+        let out: Vec<Entry> = []
+        for e in entries {
+            if e.key != key { out.push(e.clone()) }
+        }
+        return .Map { entries: out }
+    }
+    v.clone()
+}
+
+/// Display text for a scalar value: strings unquoted, other scalars as JSON.
+pub fn scalar_text(v: Value) -> str {
+    match v {
+        .Str { s } => s.clone(),
+        _ => json_emit(v),
+    }
+}

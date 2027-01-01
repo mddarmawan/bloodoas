@@ -1,0 +1,71 @@
+openapi: 3.0.3
+info:
+  title: Catalog
+  version: 1.1.0
+paths:
+  /items:
+    get:
+      summary: List items
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [open, closed]
+      responses:
+        '200':
+          description: Items
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+                  due_date:
+                    type: string
+                    format: date
+    post:
+      summary: Create item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 3
+                created_at:
+                  type: string
+                  format: date
+                quantity:
+                  type: integer
+                  minimum: 5
+                  maximum: 50
+                sku:
+                  type: string
+                  pattern: '^[A-Z]{3}$'
+                note:
+                  type: string
+                  maxLength: 200
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string

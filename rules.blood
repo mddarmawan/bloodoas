@@ -93,6 +93,16 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_parameter_location_changed(),
         rule_request_body_required_added(),
         rule_media_type_removed(),
+        rule_response_header_removed(),
+        rule_response_property_required_removed(),
+        rule_parameter_enum_values_removed(),
+        rule_property_format_changed(),
+        rule_request_property_constraint_tightened(),
+        rule_parameter_type_changed(),
+        rule_parameter_format_changed(),
+        rule_parameter_constraint_tightened(),
+        rule_response_property_became_nullable(),
+        rule_request_body_removed(),
     ]
 }
 
@@ -463,5 +473,240 @@ priv fn rule_media_type_removed() -> RuleInfo {
         why: "Clients that send or request that media type now get an unsupported media type error or a different body format.",
         fix: "`bloodoas fix` copies the removed media type entry, including its schema, back from the base spec into the revision's content map.",
         example: example_media_type_removed(),
+    }
+}
+
+priv fn example_response_header_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  responses:",
+        "    '200':",
+        "      headers:",
+        "        X-Rate-Limit: { schema: { type: integer } }",
+        "        X-Request-Id: { schema: { type: string } }",
+        "revision:",
+        "  headers:",
+        "    X-Request-Id: { schema: { type: string } }",
+        "",
+        "result: response header 'X-Rate-Limit' was removed (breaking).",
+    ], "\n")
+}
+
+priv fn example_response_property_required_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  required: [id, total]",
+        "revision:",
+        "  required: [id]",
+        "",
+        "result: response property 'total' is no longer required (breaking).",
+    ], "\n")
+}
+
+priv fn example_parameter_enum_values_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameter status (query): enum [open, paid, cancelled]",
+        "revision:",
+        "  parameter status (query): enum [open, paid]",
+        "",
+        "result: parameter enum removed value: cancelled (breaking).",
+    ], "\n")
+}
+
+priv fn example_property_format_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  property updated_at: { type: string, format: date-time }",
+        "revision:",
+        "  property updated_at: { type: string, format: date }",
+        "",
+        "result: property format changed from date-time to date (breaking).",
+    ], "\n")
+}
+
+priv fn example_request_property_constraint_tightened() -> str {
+    std.text.join([
+        "base spec:",
+        "  property quantity: { type: integer, minimum: 1, maximum: 100 }",
+        "revision:",
+        "  property quantity: { type: integer, minimum: 5, maximum: 50 }",
+        "",
+        "result: request constraints tightened: minimum 1 -> 5, maximum 100 -> 50 (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_header_removed() -> RuleInfo {
+    RuleInfo {
+        id: "response-header-removed",
+        title: "Response header removed",
+        severity: .Error,
+        what: "A response header documented for a response in the base spec is missing from the revision.",
+        why: "Clients that read the header, such as rate limits, request ids or pagination cursors, stop receiving it and may fall back to unsafe defaults.",
+        fix: "`bloodoas fix` copies the removed header definition from the base spec back into the response's `headers` map.",
+        example: example_response_header_removed(),
+    }
+}
+
+priv fn rule_response_property_required_removed() -> RuleInfo {
+    RuleInfo {
+        id: "response-property-required-removed",
+        title: "Response property is no longer required",
+        severity: .Error,
+        what: "A property that the base spec listed in a response schema's `required` list is optional in the revision while still documented.",
+        why: "Clients that assume the field is always present (non-null accessors, database columns, strict decoders) can break when the field is missing.",
+        fix: "`bloodoas fix` adds the property back to the response schema's `required` list.",
+        example: example_response_property_required_removed(),
+    }
+}
+
+priv fn rule_parameter_enum_values_removed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-enum-values-removed",
+        title: "Parameter enum values removed",
+        severity: .Error,
+        what: "An enum on a parameter's schema no longer allows one or more values that the base spec allowed.",
+        why: "Clients that send a removed value in the query string, path, header or cookie get a validation error.",
+        fix: "`bloodoas fix` adds the removed values back to the parameter's enum while keeping any values the revision added.",
+        example: example_parameter_enum_values_removed(),
+    }
+}
+
+priv fn rule_property_format_changed() -> RuleInfo {
+    RuleInfo {
+        id: "property-format-changed",
+        title: "Property format changed",
+        severity: .Error,
+        what: "A request or response property's `format` changed, or a format was added where the base spec had none.",
+        why: "Clients parse and serialize formats such as date-time, uuid and email. A different or missing format breaks decoders and adds validation errors.",
+        fix: "`bloodoas fix` restores the base spec's `format` on the property, or removes it when the base spec had none.",
+        example: example_property_format_changed(),
+    }
+}
+
+priv fn rule_request_property_constraint_tightened() -> RuleInfo {
+    RuleInfo {
+        id: "request-property-constraint-tightened",
+        title: "Request property constraints tightened",
+        severity: .Error,
+        what: "A request property gained or narrowed validation constraints: pattern, minLength, maxLength, minimum, maximum, exclusive bounds or multipleOf.",
+        why: "Clients that send values accepted by the base spec now fail validation without having changed anything.",
+        fix: "`bloodoas fix` restores the base spec's constraint values and removes constraints that did not exist before.",
+        example: example_request_property_constraint_tightened(),
+    }
+}
+
+priv fn example_parameter_type_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameter limit (query): { type: integer }",
+        "revision:",
+        "  parameter limit (query): { type: string }",
+        "",
+        "result: parameter type changed from integer to string (breaking).",
+    ], "\n")
+}
+
+priv fn example_parameter_format_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameter since (query): { type: string, format: date-time }",
+        "revision:",
+        "  parameter since (query): { type: string, format: date }",
+        "",
+        "result: parameter format changed from date-time to date (breaking).",
+    ], "\n")
+}
+
+priv fn example_parameter_constraint_tightened() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameter page (query): { type: integer, minimum: 1, maximum: 100 }",
+        "revision:",
+        "  parameter page (query): { type: integer, minimum: 1, maximum: 20 }",
+        "",
+        "result: parameter constraints tightened: maximum 100 -> 20 (breaking).",
+    ], "\n")
+}
+
+priv fn example_response_property_became_nullable() -> str {
+    std.text.join([
+        "base spec:",
+        "  response property note: { type: string }",
+        "revision:",
+        "  response property note: { type: string, nullable: true }",
+        "",
+        "result: response property 'note' can now be null (breaking).",
+    ], "\n")
+}
+
+priv fn example_request_body_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  POST /pets has a requestBody",
+        "revision:",
+        "  POST /pets has no requestBody",
+        "",
+        "result: request body was removed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_type_changed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-type-changed",
+        title: "Parameter type changed",
+        severity: .Error,
+        what: "The `type` of a parameter's schema differs from the base spec.",
+        why: "Clients serialize and parse parameters by type. Changing an integer parameter to a string, or a string to an integer, breaks requests that follow the old contract.",
+        fix: "`bloodoas fix` restores the base spec's `type` on the parameter schema.",
+        example: example_parameter_type_changed(),
+    }
+}
+
+priv fn rule_parameter_format_changed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-format-changed",
+        title: "Parameter format changed",
+        severity: .Error,
+        what: "A parameter schema's `format` changed, or a format was added where the base spec had none.",
+        why: "Clients format and parse values such as date-time, uuid and email from the parameter schema. A different or new format breaks serialization and validation.",
+        fix: "`bloodoas fix` restores the base spec's `format` on the parameter schema, or removes it when the base spec had none.",
+        example: example_parameter_format_changed(),
+    }
+}
+
+priv fn rule_parameter_constraint_tightened() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-constraint-tightened",
+        title: "Parameter constraints tightened",
+        severity: .Error,
+        what: "A parameter schema gained or narrowed validation constraints: pattern, minLength, maxLength, minimum, maximum, exclusive bounds or multipleOf.",
+        why: "Clients that send parameter values accepted by the base spec now fail validation without having changed anything.",
+        fix: "`bloodoas fix` restores the base spec's constraint values and removes constraints that did not exist before.",
+        example: example_parameter_constraint_tightened(),
+    }
+}
+
+priv fn rule_response_property_became_nullable() -> RuleInfo {
+    RuleInfo {
+        id: "response-property-became-nullable",
+        title: "Response property became nullable",
+        severity: .Error,
+        what: "A response property that could not be null in the base spec is nullable in the revision, through `nullable: true` or an OpenAPI 3.1 `type` list that includes `null`.",
+        why: "Clients that assume a value is always present and non-null, such as typed decoders and strict database mappers, can crash or reject the response.",
+        fix: "`bloodoas fix` restores the base spec's `nullable` and `type` values on the response property.",
+        example: example_response_property_became_nullable(),
+    }
+}
+
+priv fn rule_request_body_removed() -> RuleInfo {
+    RuleInfo {
+        id: "request-body-removed",
+        title: "Request body removed",
+        severity: .Error,
+        what: "An operation documented a request body in the base spec, and the revision has none.",
+        why: "Clients that send a body now have it ignored or rejected, and the contract no longer documents what the operation accepts.",
+        fix: "`bloodoas fix` restores the removed request body, including its content and schema, from the base spec.",
+        example: example_request_body_removed(),
     }
 }

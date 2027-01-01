@@ -16,7 +16,7 @@ Layout:
 - `cli.blood`: argument parsing, file and git-ref spec loading, and the `main` entry.
 - `wasm.blood`: buffer-based `@export` functions for the npm/WASM build.
 - `*_tests.blood`: module-aligned tests (value, pointer, bless, check, cli, wasm).
-- `fixtures/`: Petstore, Users, Accounts, Billing, Composed, Rename, Shipping, Media and Multi specs.
+- `fixtures/`: Petstore, Users, Accounts, Billing, Composed, Rename, Shipping, Media, Catalog, Params and Multi specs.
 - `bench/`: benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`).
 - `npm/`: `bloodoas` npm package (WASM core, JS API, CLI, TypeScript types); rebuild wasm with `scripts/build-wasm.sh`.
 - `docs/`: benchmark method, stat SVG sources (`pictures/`) and the browser playground (`playground.html`, `bloodoas.wasm`).
