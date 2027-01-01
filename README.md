@@ -14,7 +14,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 4.9 ms and the 8.3 MB Stripe spec in 404 ms, uses 78.5 MB peak memory and ships as a 1.06 MB binary: 2.7x, 3.8x, 9.1x and 36x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 4.2 ms and the 8.3 MB Stripe spec in 423 ms, uses 78.9 MB peak memory and ships as a 1.10 MB binary: 3.3x, 3.6x, 8.5x and 34x better than oasdiff.">
   </picture>
 </p>
 
@@ -24,11 +24,11 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.16.0).** Thirty rules, `check` / `explain` / `fix` / `bless` / `rules`
+> **Status: early (0.17.0).** Thirty-six rules, `check` / `explain` / `fix` / `bless` / `rules`
 > commands, specs from files or git refs, multi-file specs with external `$ref` bundling, `allOf`
 > schema composition, path template normalization, a policy file, `bloodoas.bless.yaml` for
 > accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown output, PR comments from the
-> GitHub Action, curl, Homebrew and npm (WASM) installs, a browser playground, 94 tests, and a
+> GitHub Action, curl, Homebrew and npm (WASM) installs, a browser playground, 101 tests, and a
 > reproducible benchmark against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what
 > is not here yet.
 
@@ -75,10 +75,10 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | | **BloodOAS** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
-| **Binary size** | **1.06 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **4.9 ms** | 13.2 ms | 29.0 ms |
-| **Stripe spec, 8.3 MB (median)** | **404 ms** | 1517 ms | 719 ms |
-| **Peak memory on Stripe** | **78.5 MB** | 714 MB | 628 MB |
+| **Binary size** | **1.10 MB** | 37.9 MB | 56.3 MB |
+| **Petstore fixture (median)** | **4.2 ms** | 13.9 ms | 29.7 ms |
+| **Stripe spec, 8.3 MB (median)** | **423 ms** | 1525 ms | 714 ms |
+| **Peak memory on Stripe** | **78.9 MB** | 671 MB | 629 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -98,10 +98,10 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | BloodOAS | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **4.9 ms** | 13.2 ms | 29.0 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **404.3 ms** | 1516.7 ms | 718.7 ms |
-| Stripe, peak RSS | **78.5 MB** | 714.4 MB | 628.2 MB |
-| Binary size | **1.06 MB** | 37.88 MB | 56.34 MB |
+| Petstore fixture (1 KB, 4 operations), median | **4.2 ms** | 13.9 ms | 29.7 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **423.3 ms** | 1525.0 ms | 714.3 ms |
+| Stripe, peak RSS | **78.9 MB** | 671.0 MB | 628.8 MB |
+| Binary size | **1.10 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
@@ -110,8 +110,9 @@ between runs: on this machine the Stripe figure has ranged from 355 to 886 ms fo
 to 2365 ms for oasdiff and 674 to 1089 ms for openapi-changes, and BloodOAS has ranged from 3.2
 to 6.3 ms on the Petstore fixture. The 0.14.0 run was faster than the noisy 0.13.1 run on the
 same machine. 0.15.0 adds nested, array item and union schema traversal plus a memoized
-structural equality pass. 0.16.0 adds six rules and parameter content support; the binary grows
-to 1.06 MB and Stripe runs in 404 ms in this run, within the observed range. Builds before 0.5.0 scanned each operation's schemas once per
+structural equality pass. 0.16.0 adds six rules and parameter content support, and 0.17.0 adds
+six more rules for headers, discriminator mappings and OAuth2 flows plus response range coverage;
+the binary grows to 1.10 MB and Stripe runs in 423 ms in this run, within the observed range. Builds before 0.5.0 scanned each operation's schemas once per
 rule; 0.5.0 consolidated that into one traversal, 0.6.0 added `allOf` merging, 0.7.0 cached the
 schema checks per operation and built path matching tables once, and 0.12.0 added the media-type
 rule, 0.13.0 adds external `$ref` bundling (a quick text scan on single-file specs), 0.13.1
@@ -120,7 +121,8 @@ headers, required response properties, parameter schemas, formats, request const
 body removal, 0.15.0 walks nested object and array item schemas, pairs `oneOf`/`anyOf` branches
 and adds `union-branch-removed` (24 total), and 0.16.0 adds security scheme and requirement rules,
 request enum restrictions, `additionalProperties` tightening and parameter `content` schema
-support (30 total). Rerun the benchmark on your own hardware before trusting a
+support (30 total), and 0.17.0 adds six rules for response header schemas, discriminator mappings
+and OAuth2 flows and scopes plus response range coverage (36 total). Rerun the benchmark on your own hardware before trusting a
 ratio.
 
 ## Try it in 30 seconds
@@ -231,6 +233,12 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
 | `request-property-enum-added` | error | A request property had no `enum` in the base spec and gains one | Removes the added `enum` from the request property |
 | `parameter-enum-added` | error | A parameter schema had no `enum` in the base spec and gains one | Removes the added `enum` from the parameter schema |
 | `additional-properties-tightened` | error | A request body schema adds `additionalProperties: false` or a schema where extra properties were allowed | Restores the base `additionalProperties` value, or removes the key when the base spec had none |
+| `response-header-type-changed` | error | A response header schema changes `type` | Restores the base `type` on the header schema |
+| `response-header-format-changed` | error | A response header schema changes `format`, or gains one where the base spec had none | Restores the base `format`, or removes it when the base spec had none |
+| `response-header-required-removed` | error | A response header marked `required: true` in the base spec is no longer required | Sets `required: true` on the header again |
+| `discriminator-mapping-changed` | error | A `discriminator.mapping` entry is removed or points to a different schema | Restores the removed or changed mapping entry from the base spec |
+| `security-scheme-flow-removed` | error | A referenced OAuth2 security scheme loses a flow defined in the base spec | Restores the removed flow definition from the base spec |
+| `security-scheme-scope-removed` | error | An OAuth2 flow loses a scope defined in the base spec | Restores the removed scope entry from the base spec |
 
 Run `./bloodoas explain <rule-id>` for the full explanation and example.
 
@@ -261,7 +269,11 @@ security requirements are checked as well. Security requirements are compared pe
 and per operation override, treating requirement objects as AND of schemes and scopes and lists
 as OR alternatives; a removed alternative, tightened scope set or removed anonymous access is
 breaking. Request enum restrictions and tightened `additionalProperties` are reported for request
-bodies only. Method and status code matching is exact, which keeps false positives low.
+bodies only. Response headers are checked for removed headers, schema type and format changes
+and removed `required: true`. Discriminator mapping entries are checked for removal or redirect
+on every schema pair, and OAuth2 scheme flows and scopes are checked for referenced schemes.
+Response status matching is exact except that an exact base code such as `404` is treated as
+still covered when the revision defines the matching range key `4XX`.
 
 ## Policy file
 
@@ -314,7 +326,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.16.0
+  - uses: mddarmawan/bloodoas@v0.17.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
@@ -374,7 +386,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 94 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs, bundling, nested and union schemas, security and wasm exports
+blood test           # 101 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs, bundling, nested and union schemas, security, headers and wasm exports
 scripts/build-wasm.sh # rebuild npm/dist/bloodoas.wasm
 cd npm && npm test   # WASM API and JS CLI smoke tests
 blood build -o bloodoas
@@ -406,8 +418,8 @@ Project layout:
 
 ## Roadmap
 
-- **More rules**: response header schema details, discriminator mapping entries, response code
-  range precision, security scheme flow details.
+- **More rules**: response header enum and constraint details, OAuth2 endpoint changes, security
+  scheme `in` and `name` details.
 - **Sharper matching**: compare bundled and unbundled specs as equal, handle ambiguous template
   collisions when several revision paths share one shape, fetch remote `http(s)$ref` files when
   explicitly allowed.
