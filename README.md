@@ -188,8 +188,10 @@ ratio.
 [`docs/DIFFERENTIAL.md`](docs/DIFFERENTIAL.md) compares BloodOAS with oasdiff 1.46.0 on the
 checked-in fixtures and pinned public OpenAPI specs with deterministic revisions. It reports
 matched breaking changes, oasdiff-only coverage gaps, and classified BloodOAS-only findings.
-Reproduce it with `scripts/diff/run.sh`; raw JSON output is written under ignored
-`bench/diff-results/`.
+Reproduce it with `scripts/diff/run.sh`; it runs the normalization unit tests first and writes raw JSON output under
+ignored `bench/diff-results/`. The 0.21.0 run covers 78 pairs (26 fixtures and 52 public pairs from
+20 deterministic mutations across Petstore, OpenAI and Stripe): 134 matched change keys, 1
+oasdiff-only key, 55 BloodOAS-only keys, and 0 findings marked `needs-review`.
 
 ## Try it in 30 seconds
 
