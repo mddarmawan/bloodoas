@@ -52,7 +52,7 @@ assert.equal(fixed.length > 0, true);
 assert.equal(check(base, fixed).ok, true);
 
 const allRules = rules();
-assert.equal(allRules.length, 50);
+assert.equal(allRules.length, 58);
 assert.equal(allRules.some((r) => r.id === "nullable-changed"), true);
 assert.equal(allRules.some((r) => r.id === "request-body-removed"), true);
 
@@ -94,7 +94,7 @@ assert.match(cleanRun.stdout, /No breaking changes found\./);
 
 const rulesRun = spawnSync(process.execPath, [bin, "rules", "--json"], { encoding: "utf8" });
 assert.equal(rulesRun.status, 0);
-assert.equal(JSON.parse(rulesRun.stdout).length, 50);
+assert.equal(JSON.parse(rulesRun.stdout).length, 58);
 
 const explainRun = spawnSync(process.execPath, [bin, "explain", "enum-values-removed"], { encoding: "utf8" });
 assert.equal(explainRun.status, 0);
@@ -107,6 +107,6 @@ assert.equal(versionRun.stdout.trim(), `bloodoas ${version}`);
 const wasmBytes = readFileSync(new URL("../dist/bloodoas.wasm", import.meta.url));
 const fromBytesApi = await fromBytes(wasmBytes);
 assert.equal(fromBytesApi.check(base, revision).findings.length, 2);
-assert.equal(fromBytesApi.rules().length, 50);
+assert.equal(fromBytesApi.rules().length, 58);
 
 console.log("ok: wasm API and CLI smoke tests passed");
