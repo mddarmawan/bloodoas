@@ -1,0 +1,33 @@
+openapi: 3.0.3
+info:
+  title: Visibility
+  version: 1.1.0
+paths:
+  /users:
+    patch:
+      summary: Update user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+                  readOnly: true
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  secret:
+                    type: string
+                    writeOnly: true

@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 44
+    assert all.len() == 50
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -1853,5 +1853,252 @@ test "identical serialization and root schema specs produce no findings" {
         let old_root = parse_document(fixture("fixtures/rootschema-base.yaml")?)?
         let new_root = parse_document(fixture("fixtures/rootschema-base.yaml")?)?
         assert check_specs(old_root, new_root).len() == 0
+    }
+}
+
+test "visibility revision trips readOnly and writeOnly rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/visibility-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/visibility-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 2
+
+        assert findings[0].rule == "request-property-read-only-added"
+        assert findings[0].field == "password"
+        assert findings[0].response_code == ""
+        assert findings[0].subject == "PATCH /users request property 'password' is now readOnly"
+
+        assert findings[1].rule == "response-property-write-only-added"
+        assert findings[1].field == "secret"
+        assert findings[1].response_code == "200"
+        assert findings[1].subject == "PATCH /users response 200 property 'secret' is now writeOnly"
+    }
+}
+
+test "fix repairs visibility findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/visibility-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/visibility-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 2
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let password = pointer_get(reparsed, "/paths/~1users/patch/requestBody/content/application~1json/schema/properties/password") ?? .Null
+        assert map_has(password, "readOnly") == false
+        let secret = pointer_get(reparsed, "/paths/~1users/patch/responses/200/content/application~1json/schema/properties/secret") ?? .Null
+        assert map_has(secret, "writeOnly") == false
+    }
+}
+
+test "visibility rules only flag the breaking direction and restore explicit base false" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: object",
+        "              properties:",
+        "                a:",
+        "                  type: string",
+        "                  readOnly: false",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  b:",
+        "                    type: string",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: object",
+        "              properties:",
+        "                a:",
+        "                  type: string",
+        "                  readOnly: true",
+        "                  writeOnly: true",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  b:",
+        "                    type: string",
+        "                    readOnly: true",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "request-property-read-only-added"
+    assert findings[0].field == "a"
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 1
+    assert check_specs(old, result.fixed).len() == 0
+    let reparsed = parse_document(yaml_emit(result.fixed))?
+    let a = pointer_get(reparsed, "/paths/~1x/post/requestBody/content/application~1json/schema/properties/a") ?? .Null
+    assert map_get(a, "readOnly") == .Some(.Bool { b: false })
+}
+
+test "contract revision trips content type, header enum, response constraint and schema rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/contract-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/contract-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 8
+
+        assert findings[0].rule == "response-header-enum-widened"
+        assert findings[0].field == "X-Cache"
+        assert findings[0].subject == "GET /items response 200 header 'X-Cache' enum widened: stale"
+
+        assert findings[1].rule == "response-header-enum-widened"
+        assert findings[1].field == "X-Mode"
+        assert findings[1].subject == "GET /items response 200 header 'X-Mode' enum widened: restriction removed"
+
+        assert findings[2].rule == "response-property-constraint-loosened"
+        assert findings[2].field == "code"
+        assert findings[2].response_code == "200"
+        assert findings[2].subject == "GET /items response 200 property 'code' constraints loosened: pattern ^[A-Z]{3}$ -> (unset), minLength 3 -> (unset), maxLength 3 -> (unset)"
+
+        assert findings[3].rule == "response-property-constraint-loosened"
+        assert findings[3].field == "score"
+        assert findings[3].subject == "GET /items response 200 property 'score' constraints loosened: minimum 10 -> 5, maximum 100 -> 200, multipleOf 5 -> 1"
+
+        assert findings[4].rule == "parameter-content-type-changed"
+        assert findings[4].field == "filter"
+        assert findings[4].subject == "GET /items parameter 'filter' (query) content type changed (application/json -> application/xml)"
+
+        assert findings[5].rule == "parameter-content-type-changed"
+        assert findings[5].field == "payload"
+        assert findings[5].subject == "GET /items parameter 'payload' (query) content type changed (application/json -> (none))"
+
+        assert findings[6].rule == "media-type-schema-removed"
+        assert findings[6].field == "application/json"
+        assert findings[6].response_code == ""
+        assert findings[6].subject == "POST /uploads request media type 'application/json' schema removed"
+
+        assert findings[7].rule == "media-type-schema-removed"
+        assert findings[7].field == "application/json"
+        assert findings[7].response_code == "200"
+        assert findings[7].subject == "POST /uploads response 200 media type 'application/json' schema removed"
+    }
+}
+
+test "fix repairs contract surface findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/contract-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/contract-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 8
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let x_cache = pointer_get(reparsed, "/paths/~1items/get/responses/200/headers/X-Cache/schema/enum") ?? .Null
+        let cache_items = enum_items(x_cache)
+        assert cache_items.len() == 2
+        assert !enum_has(cache_items, .Str { s: "stale" })
+        let x_mode = pointer_get(reparsed, "/paths/~1items/get/responses/200/headers/X-Mode/schema/enum") ?? .Null
+        assert enum_items(x_mode).len() == 2
+
+        let code = pointer_get(reparsed, "/paths/~1items/get/responses/200/content/application~1json/schema/properties/code") ?? .Null
+        assert map_get(code, "pattern") == .Some(.Str { s: "^[A-Z]{3}$" })
+        assert map_get(code, "minLength") == .Some(.Int { n: 3 })
+        assert map_get(code, "maxLength") == .Some(.Int { n: 3 })
+        let score = pointer_get(reparsed, "/paths/~1items/get/responses/200/content/application~1json/schema/properties/score") ?? .Null
+        assert map_get(score, "minimum") == .Some(.Int { n: 10 })
+        assert map_get(score, "maximum") == .Some(.Int { n: 100 })
+        assert map_get(score, "multipleOf") == .Some(.Int { n: 5 })
+
+        let filter = pointer_get(reparsed, "/paths/~1items/get/parameters/0") ?? .Null
+        assert map_has(filter, "content")
+        assert map_get(map_get(filter, "content") ?? .Null, "application/json") is .Some(.Map { .. })
+        let payload = pointer_get(reparsed, "/paths/~1items/get/parameters/1") ?? .Null
+        assert map_get(map_get(payload, "content") ?? .Null, "application/json") is .Some(.Map { .. })
+        assert map_has(payload, "schema") == false
+
+        let upload_req = pointer_get(reparsed, "/paths/~1uploads/post/requestBody/content/application~1json/schema") ?? .Null
+        assert map_get(upload_req, "type") == .Some(.Str { s: "object" })
+        let upload_resp = pointer_get(reparsed, "/paths/~1uploads/post/responses/200/content/application~1json/schema") ?? .Null
+        assert map_get(upload_resp, "type") == .Some(.Str { s: "object" })
+    }
+}
+
+test "contract surface rules ignore non-breaking constraint changes and removed media types" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: object",
+        "              properties:",
+        "                a:",
+        "                  type: string",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  b:",
+        "                    type: string",
+        "                    minLength: 2",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          text/plain:",
+        "            schema:",
+        "              type: string",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  b:",
+        "                    type: string",
+        "                    minLength: 4",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "media-type-removed"
+}
+
+test "identical visibility and contract fixtures produce no findings" {
+    provide { std.sys.Host } {
+        let v_old = parse_document(fixture("fixtures/visibility-base.yaml")?)?
+        let v_new = parse_document(fixture("fixtures/visibility-base.yaml")?)?
+        assert check_specs(v_old, v_new).len() == 0
+        let c_old = parse_document(fixture("fixtures/contract-base.yaml")?)?
+        let c_new = parse_document(fixture("fixtures/contract-base.yaml")?)?
+        assert check_specs(c_old, c_new).len() == 0
     }
 }

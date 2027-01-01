@@ -124,6 +124,12 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_schema_type_changed(),
         rule_schema_enum_values_removed(),
         rule_response_property_enum_widened(),
+        rule_request_property_read_only_added(),
+        rule_response_property_write_only_added(),
+        rule_parameter_content_type_changed(),
+        rule_response_header_enum_widened(),
+        rule_response_property_constraint_loosened(),
+        rule_media_type_schema_removed(),
     ]
 }
 
@@ -1226,5 +1232,161 @@ priv fn rule_response_property_enum_widened() -> RuleInfo {
         why: "Clients generated from the base spec often decode response enums strictly or switch exhaustively. New values they have no case for can fail decoding or hit unknown branches.",
         fix: "`bloodoas fix` restores the base spec's `enum` list on the response property, removing values the revision added.",
         example: example_response_property_enum_widened(),
+    }
+}
+
+priv fn example_request_property_read_only_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  request property password: { type: string }",
+        "revision:",
+        "  request property password: { type: string, readOnly: true }",
+        "",
+        "result: PATCH /users request property 'password' is now readOnly (breaking).",
+    ], "\n")
+}
+
+priv fn rule_request_property_read_only_added() -> RuleInfo {
+    RuleInfo {
+        id: "request-property-read-only-added",
+        title: "Request property became readOnly",
+        severity: .Error,
+        what: "A request body property that was writable in the base spec is marked `readOnly: true` in the revision.",
+        why: "Clients are expected to stop sending readOnly fields, and generated clients no longer serialize them. When the property is also required, no valid request can supply it at all.",
+        fix: "`bloodoas fix` restores the base spec's `readOnly` value on the request property, or removes the flag when the base spec did not set it.",
+        example: example_request_property_read_only_added(),
+    }
+}
+
+priv fn example_response_property_write_only_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  response property secret: { type: string }",
+        "revision:",
+        "  response property secret: { type: string, writeOnly: true }",
+        "",
+        "result: GET /users response 200 property 'secret' is now writeOnly (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_property_write_only_added() -> RuleInfo {
+    RuleInfo {
+        id: "response-property-write-only-added",
+        title: "Response property became writeOnly",
+        severity: .Error,
+        what: "A response body property that was returned in the base spec is marked `writeOnly: true` in the revision.",
+        why: "writeOnly properties are never returned in responses, so servers will omit the field and clients that read it lose a documented value.",
+        fix: "`bloodoas fix` restores the base spec's `writeOnly` value on the response property, or removes the flag when the base spec did not set it.",
+        example: example_response_property_write_only_added(),
+    }
+}
+
+priv fn example_parameter_content_type_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameters:",
+        "    - name: filter",
+        "      in: query",
+        "      content:",
+        "        application/json:",
+        "          schema: { type: object }",
+        "revision:",
+        "  parameters:",
+        "    - name: filter",
+        "      in: query",
+        "      content:",
+        "        application/xml:",
+        "          schema: { type: object }",
+        "",
+        "result: GET /items parameter 'filter' (query) content type changed (application/json -> application/xml) (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_content_type_changed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-content-type-changed",
+        title: "Parameter content type changed",
+        severity: .Error,
+        what: "A parameter that uses a `content` map in the base spec drops or changes its media type key in the revision.",
+        why: "Clients encode a `content` parameter value according to its media type. Changing or removing the media type changes the serialization format the server expects and can drop the schema entirely.",
+        fix: "`bloodoas fix` restores the base spec's `content` definition on the parameter, including its media type key and schema.",
+        example: example_parameter_content_type_changed(),
+    }
+}
+
+priv fn example_response_header_enum_widened() -> str {
+    std.text.join([
+        "base spec:",
+        "  response header X-Cache: { schema: { type: string, enum: [hit, miss] } }",
+        "revision:",
+        "  response header X-Cache: { schema: { type: string, enum: [hit, miss, stale] } }",
+        "",
+        "result: GET /items response 200 header 'X-Cache' enum widened: stale (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_header_enum_widened() -> RuleInfo {
+    RuleInfo {
+        id: "response-header-enum-widened",
+        title: "Response header enum widened",
+        severity: .Error,
+        what: "An enum on a response header schema allows values the base spec did not document, either by adding values or by dropping the enum entirely.",
+        why: "Clients generated from the base spec often parse or switch on response headers exhaustively. New values they have no branch for can fail decoding or trigger unexpected behavior.",
+        fix: "`bloodoas fix` restores the base spec's `enum` list on the response header schema, removing values the revision added.",
+        example: example_response_header_enum_widened(),
+    }
+}
+
+priv fn example_response_property_constraint_loosened() -> str {
+    std.text.join([
+        "base spec:",
+        "  response property code: { type: string, pattern: '^[A-Z]{3}$', maxLength: 3 }",
+        "revision:",
+        "  response property code: { type: string }",
+        "",
+        "result: GET /items response 200 property 'code' constraints loosened: pattern ^[A-Z]{3}$ -> (unset), maxLength 3 -> (unset) (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_property_constraint_loosened() -> RuleInfo {
+    RuleInfo {
+        id: "response-property-constraint-loosened",
+        title: "Response property constraints loosened",
+        severity: .Error,
+        what: "A response body property drops a `pattern`, numeric bound or `multipleOf` restriction, or widens a bound, compared with the base spec.",
+        why: "Servers can now return values outside the documented shape. Clients that validate responses or format fields according to the old constraints can reject or mishandle the new data.",
+        fix: "`bloodoas fix` restores the base spec's `pattern`, length and numeric bounds and `multipleOf` on the response property.",
+        example: example_response_property_constraint_loosened(),
+    }
+}
+
+priv fn example_media_type_schema_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  requestBody:",
+        "    content:",
+        "      application/json:",
+        "        schema:",
+        "          type: object",
+        "          properties:",
+        "            name: { type: string }",
+        "revision:",
+        "  requestBody:",
+        "    content:",
+        "      application/json: {}",
+        "",
+        "result: POST /uploads request media type 'application/json' schema removed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_media_type_schema_removed() -> RuleInfo {
+    RuleInfo {
+        id: "media-type-schema-removed",
+        title: "Media type schema removed",
+        severity: .Error,
+        what: "A request or response media type entry that had a `schema` in the base spec no longer defines one in the revision.",
+        why: "Without a schema the body shape is undocumented, so generated clients lose typed serialization and decoding for that media type and the contract becomes ambiguous.",
+        fix: "`bloodoas fix` restores the base spec's schema into the media type entry in the revision.",
+        example: example_media_type_schema_removed(),
     }
 }
