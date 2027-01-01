@@ -42,6 +42,7 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     check_parameter_enum_removed(old, new, ops, mut findings)
     append_findings(mut findings, schema.response_nullable_added)
     append_findings(mut findings, schema.union_removed)
+    append_findings(mut findings, schema.discriminator_changed)
     check_parameter_type_changed(old, new, ops, mut findings)
     check_parameter_format_changed(old, new, ops, mut findings)
     check_parameter_constraint_tightened(old, new, ops, mut findings)
@@ -51,6 +52,7 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     check_parameter_enum_added(old, new, ops, mut findings)
     check_security_schemes(old, new, mut findings)
     check_security_requirements(old, new, ops, mut findings)
+    check_response_header_details(old, new, ops, mut findings)
     findings
 }
 
@@ -138,6 +140,7 @@ priv fn check_response_removed(old: Value, new: Value, ops: Vec<OpRef>, mut find
             for r in entries {
                 if r.key.starts_with("x-") { continue }
                 if map_has(new_responses, r.key) { continue }
+                if response_covered_by_range(r.key, new_responses) { continue }
                 let subject = "${method_upper(op.method)} ${op.path} response ${r.key}"
                 let op_ptr = operation_pointer(op.path, op.method)
                 findings.push(Finding {
@@ -539,6 +542,54 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 rule: f.rule.clone(),
                 subject: f.subject.clone(),
                 action: "restored the base additionalProperties setting",
+            })
+        } else if f.rule == "response-header-type-changed" {
+            let next = fix_parameter_type_changed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the response header schema type from the base spec",
+            })
+        } else if f.rule == "response-header-format-changed" {
+            let next = fix_property_format_changed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the response header schema format from the base spec",
+            })
+        } else if f.rule == "response-header-required-removed" {
+            let next = fix_response_header_required_removed(move fixed, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "made the response header required again",
+            })
+        } else if f.rule == "discriminator-mapping-changed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the discriminator mapping entry from the base spec",
+            })
+        } else if f.rule == "security-scheme-flow-removed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the oauth2 flow from the base spec",
+            })
+        } else if f.rule == "security-scheme-scope-removed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the oauth2 scope from the base spec",
             })
         }
     }
@@ -976,6 +1027,7 @@ pub struct SchemaFindings {
     pub union_removed: Vec<Finding>,
     pub request_enum_added: Vec<Finding>,
     pub additional_props_tightened: Vec<Finding>,
+    pub discriminator_changed: Vec<Finding>,
 }
 
 priv fn append_findings(mut findings: Vec<Finding>, list: Vec<Finding>) {
@@ -1471,6 +1523,7 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
     let response_nullable_added: Vec<Finding> = []
     let request_enum_added: Vec<Finding> = []
     let additional_props_tightened: Vec<Finding> = []
+    let discriminator_changed: Vec<Finding> = []
     for i in 0..pairs.len() {
         let pair = pairs[i].clone()
         let op = pair.op.clone()
@@ -1503,6 +1556,7 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
         check_additional_properties_tightened(
             old, new, op, ou, nu2, prefix, mut additional_props_tightened
         )
+        check_discriminator_mapping(old, new, op, ou, nu2, prefix, mut discriminator_changed)
     }
     SchemaFindings {
         required_added,
@@ -1518,6 +1572,7 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
         union_removed,
         request_enum_added,
         additional_props_tightened,
+        discriminator_changed,
     }
 }
 
@@ -2785,6 +2840,9 @@ priv fn check_security_schemes(old: Value, new: Value, mut findings: Vec<Finding
                         message: "Security scheme '${e.key}' changed type from $old_type to $new_type; clients that authenticate with it will fail. Run `bloodoas fix` to restore the base definition.",
                     })
                 }
+                if old_type == "oauth2" && new_type == "oauth2" {
+                    check_oauth2_flow_changes(e.key, scheme_ptr, e.value, new_scheme, mut findings)
+                }
             }
         }
     }
@@ -2887,4 +2945,236 @@ priv fn fix_security_requirement_removed(old: Value, move cur: Value, f: Finding
         return set_operation_field(cur, f.path, f.method, "security", old_sec)
     }
     remove_operation_field(cur, f.path, f.method, "security")
+}
+
+priv fn response_covered_by_range(code: str, responses: Value) -> bool {
+    if code.len() != 3 { return false }
+    let first = code[0..1]
+    let range_key = "${first}XX"
+    if range_key == code { return false }
+    map_has(responses, range_key)
+}
+
+priv fn check_discriminator_mapping(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    let old_node = pointer_get(old, ou.pointer) ?? .Null
+    let old_disc = map_get(old_node, "discriminator") ?? .Null
+    let old_mapping = map_get(old_disc, "mapping") ?? .Null
+    if old_mapping is .Map { entries } {
+        let new_node = pointer_get(new, nu.pointer) ?? .Null
+        let new_disc = map_get(new_node, "discriminator") ?? .Null
+        let new_mapping = map_get(new_disc, "mapping") ?? .Null
+        let verb = method_upper(op.method)
+        let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
+        let schema_text = if prefix.len() == 0 { "schema" } else { "property '$prefix'" }
+        let old_mapping_ptr = "${ou.pointer}/discriminator/mapping"
+        let new_mapping_ptr = "${nu.pointer}/discriminator/mapping"
+        for e in entries {
+            let missing = true
+            let changed = true
+            let new_val_opt = map_get(new_mapping, e.key)
+            if new_val_opt is .Some(nv) {
+                missing = false
+                if nv == e.value { changed = false }
+            }
+            if !changed { continue }
+            let esc = pointer_escape(e.key)
+            let pointer = "${new_mapping_ptr}/${esc}"
+            let old_pointer = "${old_mapping_ptr}/${esc}"
+            let change_text = if missing { "removed" } else { "changed" }
+            let subject = "$verb ${op.path} $where_text $schema_text discriminator mapping '${e.key}' $change_text"
+            let message = if missing {
+                "Discriminator mapping '${e.key}' of $verb ${op.path} ($where_text) was removed; clients that select the mapped schema by this value no longer match. Run `bloodoas fix` to restore it."
+            } else {
+                "Discriminator mapping '${e.key}' of $verb ${op.path} ($where_text) points to a different schema; clients that select the mapped schema by this value can break. Run `bloodoas fix` to restore it."
+            }
+            findings.push(Finding {
+                rule: "discriminator-mapping-changed",
+                severity: .Error,
+                path: op.path.clone(),
+                old_path: op.old_path.clone(),
+                method: op.method.clone(),
+                response_code: ou.response_code.clone(),
+                field: e.key.clone(),
+                pointer,
+                old_pointer,
+                subject,
+                message,
+            })
+        }
+    }
+}
+
+priv fn check_oauth2_flow_changes(
+    scheme_name: str,
+    scheme_ptr: str,
+    old_scheme: Value,
+    new_scheme: Value,
+    mut findings: Vec<Finding>,
+) {
+    let old_flows = map_get(old_scheme, "flows") ?? .Null
+    let new_flows = map_get(new_scheme, "flows") ?? .Null
+    if old_flows is .Map { entries } {
+        for fl in entries {
+            let flow_esc = pointer_escape(fl.key)
+            let flow_path = "${scheme_ptr}/flows/${flow_esc}"
+            let new_flow_opt = map_get(new_flows, fl.key)
+            if new_flow_opt is .None {
+                let subject = "security scheme '$scheme_name' oauth2 flow '${fl.key}' removed"
+                findings.push(Finding {
+                    rule: "security-scheme-flow-removed",
+                    severity: .Error,
+                    path: "",
+                    old_path: "",
+                    method: "",
+                    response_code: "",
+                    field: fl.key.clone(),
+                    pointer: flow_path.clone(),
+                    old_pointer: flow_path,
+                    subject,
+                    message: "OAuth2 flow '${fl.key}' of security scheme '$scheme_name' was removed; clients that authenticate through that flow will fail. Run `bloodoas fix` to restore it.",
+                })
+                continue
+            }
+            let new_flow = new_flow_opt ?? .Null
+            let old_scopes = map_get(fl.value, "scopes") ?? .Null
+            let new_scopes = map_get(new_flow, "scopes") ?? .Null
+            if old_scopes is .Map { entries: scopes } {
+                for se in scopes {
+                    if map_has(new_scopes, se.key) { continue }
+                    let scope_esc = pointer_escape(se.key)
+                    let scope_path = "${flow_path}/scopes/${scope_esc}"
+                    let subject = "security scheme '$scheme_name' oauth2 flow '${fl.key}' removed scope '${se.key}'"
+                    findings.push(Finding {
+                        rule: "security-scheme-scope-removed",
+                        severity: .Error,
+                        path: "",
+                        old_path: "",
+                        method: "",
+                        response_code: "",
+                        field: se.key.clone(),
+                        pointer: scope_path.clone(),
+                        old_pointer: scope_path,
+                        subject,
+                        message: "OAuth2 scope '${se.key}' in flow '${fl.key}' of security scheme '$scheme_name' was removed; clients that request that scope will fail authorization. Run `bloodoas fix` to restore it.",
+                    })
+                }
+            }
+        }
+    }
+}
+
+priv fn check_response_header_details(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let verb = method_upper(op.method)
+        let old_op = op_in(old, op.old_path, op.method)
+        let new_op = op_in(new, op.path, op.method)
+        let old_responses = map_get(old_op, "responses") ?? .Null
+        let new_responses = map_get(new_op, "responses") ?? .Null
+        if old_responses is .Map { entries } {
+            for re in entries {
+                if re.key.starts_with("x-") { continue }
+                if !map_has(new_responses, re.key) { continue }
+                let old_resp_ptr = resolved_response_ptr(old, op.old_path, op.method, re.key)
+                let new_resp_ptr = resolved_response_ptr(new, op.path, op.method, re.key)
+                let old_resp = pointer_get(old, old_resp_ptr) ?? .Null
+                let new_resp = pointer_get(new, new_resp_ptr) ?? .Null
+                if !(old_resp is .Map { .. }) || !(new_resp is .Map { .. }) { continue }
+                let old_headers = map_get(old_resp, "headers") ?? .Null
+                let new_headers = map_get(new_resp, "headers") ?? .Null
+                if old_headers is .Map { entries: hdrs } {
+                    for h in hdrs {
+                        if h.key.starts_with("x-") { continue }
+                        if !map_has(new_headers, h.key) { continue }
+                        let esc = pointer_escape(h.key)
+                        let old_h_raw = "${old_resp_ptr}/headers/${esc}"
+                        let new_h_raw = "${new_resp_ptr}/headers/${esc}"
+                        let old_h_ptr = resolve_pointer(old, old_h_raw) ?? old_h_raw.clone()
+                        let new_h_ptr = resolve_pointer(new, new_h_raw) ?? new_h_raw.clone()
+                        let old_h = pointer_get(old, old_h_ptr) ?? .Null
+                        let new_h = pointer_get(new, new_h_ptr) ?? .Null
+                        if !(old_h is .Map { .. }) || !(new_h is .Map { .. }) { continue }
+                        let old_schema_raw = "${old_h_ptr}/schema"
+                        let new_schema_raw = "${new_h_ptr}/schema"
+                        let old_schema_ptr = resolve_pointer(old, old_schema_raw) ?? old_schema_raw.clone()
+                        let new_schema_ptr = resolve_pointer(new, new_schema_raw) ?? new_schema_raw.clone()
+                        let old_schema = pointer_get(old, old_schema_ptr) ?? .Null
+                        let new_schema = pointer_get(new, new_schema_ptr) ?? .Null
+                        if old_schema is .Map { .. } {
+                            if new_schema is .Map { .. } {
+                                let old_type = str_or_empty(map_get(old_schema, "type") ?? .Null)
+                                let new_type = str_or_empty(map_get(new_schema, "type") ?? .Null)
+                                if old_type.len() > 0 && new_type.len() > 0 && old_type != new_type {
+                                    let subject = "$verb ${op.path} response ${re.key} header '${h.key}' type changed ($old_type -> $new_type)"
+                                    findings.push(Finding {
+                                        rule: "response-header-type-changed",
+                                        severity: .Error,
+                                        path: op.path.clone(),
+                                        old_path: op.old_path.clone(),
+                                        method: op.method.clone(),
+                                        response_code: re.key.clone(),
+                                        field: h.key.clone(),
+                                        pointer: new_schema_ptr.clone(),
+                                        old_pointer: old_schema_ptr.clone(),
+                                        subject,
+                                        message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) changed schema type from $old_type to $new_type; clients that parse the header can break. Run `bloodoas fix` to restore it.",
+                                    })
+                                }
+                                let old_fmt = str_or_empty(map_get(old_schema, "format") ?? .Null)
+                                let new_fmt = str_or_empty(map_get(new_schema, "format") ?? .Null)
+                                if new_fmt.len() > 0 && old_fmt != new_fmt {
+                                    let old_label = if old_fmt.len() == 0 { "none" } else { old_fmt.clone() }
+                                    let subject = "$verb ${op.path} response ${re.key} header '${h.key}' format changed ($old_label -> $new_fmt)"
+                                    findings.push(Finding {
+                                        rule: "response-header-format-changed",
+                                        severity: .Error,
+                                        path: op.path.clone(),
+                                        old_path: op.old_path.clone(),
+                                        method: op.method.clone(),
+                                        response_code: re.key.clone(),
+                                        field: h.key.clone(),
+                                        pointer: new_schema_ptr.clone(),
+                                        old_pointer: old_schema_ptr.clone(),
+                                        subject,
+                                        message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) changed schema format from $old_label to $new_fmt; clients that parse that format can break. Run `bloodoas fix` to restore it.",
+                                    })
+                                }
+                            }
+                        }
+                        if bool_field(old_h, "required") && !bool_field(new_h, "required") {
+                            let subject = "$verb ${op.path} response ${re.key} header '${h.key}' is no longer required"
+                            findings.push(Finding {
+                                rule: "response-header-required-removed",
+                                severity: .Error,
+                                path: op.path.clone(),
+                                old_path: op.old_path.clone(),
+                                method: op.method.clone(),
+                                response_code: re.key.clone(),
+                                field: h.key.clone(),
+                                pointer: new_h_ptr.clone(),
+                                old_pointer: old_h_ptr.clone(),
+                                subject,
+                                message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) is no longer marked required; clients that assume it is always present can break. Run `bloodoas fix` to make it required again.",
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn fix_response_header_required_removed(move cur: Value, pointer: str) -> Value {
+    let opt = pointer_get(cur, pointer)
+    if opt is .None { return cur }
+    let node = opt ?? .Null
+    let updated = map_set(node, "required", .Bool { b: true })
+    pointer_set(cur, pointer, updated)
 }

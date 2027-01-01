@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 30
+    assert all.len() == 36
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -1434,4 +1434,137 @@ test "parameter content schemas are checked and fixed" {
     let schema_node = pointer_get(result.fixed, "/paths/~1x/get/parameters/0/content/application~1json/schema") ?? .Null
     assert map_get(schema_node, "type") == .Some(.Str { s: "string" })
     assert enum_items(map_get(schema_node, "enum") ?? .Null).len() == 2
+}
+
+test "headers revision trips discriminator, header schema and required rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/headers-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/headers-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 4
+
+        assert findings[0].rule == "discriminator-mapping-changed"
+        assert findings[0].field == "dog"
+        assert findings[0].response_code == "200"
+        assert findings[0].subject == "GET /metrics response 200 schema discriminator mapping 'dog' removed"
+
+        assert findings[1].rule == "response-header-type-changed"
+        assert findings[1].field == "X-Rate-Limit"
+        assert findings[1].subject == "GET /metrics response 200 header 'X-Rate-Limit' type changed (integer -> string)"
+
+        assert findings[2].rule == "response-header-format-changed"
+        assert findings[2].field == "X-Reset-At"
+        assert findings[2].subject == "GET /metrics response 200 header 'X-Reset-At' format changed (date-time -> date)"
+
+        assert findings[3].rule == "response-header-required-removed"
+        assert findings[3].field == "X-Request-Id"
+        assert findings[3].subject == "GET /metrics response 200 header 'X-Request-Id' is no longer required"
+    }
+}
+
+test "fix repairs header and discriminator findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/headers-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/headers-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 4
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let rate = pointer_get(reparsed, "/paths/~1metrics/get/responses/200/headers/X-Rate-Limit/schema/type") ?? .Null
+        assert rate == .Str { s: "integer" }
+        let reset = pointer_get(reparsed, "/paths/~1metrics/get/responses/200/headers/X-Reset-At/schema/format") ?? .Null
+        assert reset == .Str { s: "date-time" }
+        let request_id = pointer_get(reparsed, "/paths/~1metrics/get/responses/200/headers/X-Request-Id") ?? .Null
+        assert map_get(request_id, "required") == .Some(.Bool { b: true })
+        let mapping = pointer_get(reparsed, "/paths/~1metrics/get/responses/200/content/application~1json/schema/discriminator/mapping") ?? .Null
+        assert map_has(mapping, "dog")
+        assert map_has(mapping, "cat")
+    }
+}
+
+test "identical headers specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/headers-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/headers-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "oauth revision trips flow and scope rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/oauth-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/oauth-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 2
+
+        assert findings[0].rule == "security-scheme-scope-removed"
+        assert findings[0].field == "write"
+        assert findings[0].subject == "security scheme 'oauth' oauth2 flow 'clientCredentials' removed scope 'write'"
+
+        assert findings[1].rule == "security-scheme-flow-removed"
+        assert findings[1].field == "implicit"
+        assert findings[1].subject == "security scheme 'oauth' oauth2 flow 'implicit' removed"
+    }
+}
+
+test "fix repairs oauth flow and scope findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/oauth-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/oauth-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 2
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let flows = pointer_get(reparsed, "/components/securitySchemes/oauth/flows") ?? .Null
+        assert map_has(flows, "implicit")
+        let scopes = pointer_get(reparsed, "/components/securitySchemes/oauth/flows/clientCredentials/scopes") ?? .Null
+        assert map_has(scopes, "write")
+        assert map_has(scopes, "read")
+    }
+}
+
+test "identical oauth specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/oauth-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/oauth-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "removed response code covered by a status range is not breaking" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+        "        '404': { description: missing }",
+    ], "\n"))?
+    let covered = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+        "        '4XX': { description: client error }",
+    ], "\n"))?
+    assert check_specs(old, covered).len() == 0
+    let narrowed = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+        "        '400': { description: bad request }",
+    ], "\n"))?
+    let findings = check_specs(old, narrowed)
+    assert findings.len() == 1
+    assert findings[0].rule == "response-removed"
+    assert findings[0].response_code == "404"
 }

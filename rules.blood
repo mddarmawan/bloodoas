@@ -110,6 +110,12 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_request_property_enum_added(),
         rule_parameter_enum_added(),
         rule_additional_properties_tightened(),
+        rule_response_header_type_changed(),
+        rule_response_header_format_changed(),
+        rule_response_header_required_removed(),
+        rule_discriminator_mapping_changed(),
+        rule_security_scheme_flow_removed(),
+        rule_security_scheme_scope_removed(),
     ]
 }
 
@@ -884,5 +890,147 @@ priv fn rule_additional_properties_tightened() -> RuleInfo {
         why: "Clients that send extra fields accepted before can now fail validation, which often breaks forward-compatible clients and SDKs.",
         fix: "`bloodoas fix` restores the base spec's `additionalProperties` value, or removes the key when the base spec had none.",
         example: example_additional_properties_tightened(),
+    }
+}
+
+priv fn example_response_header_type_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  response 200 header X-Rate-Limit: { schema: { type: integer } }",
+        "revision:",
+        "  response 200 header X-Rate-Limit: { schema: { type: string } }",
+        "",
+        "result: response 200 header 'X-Rate-Limit' type changed (integer -> string) (breaking).",
+    ], "\n")
+}
+
+priv fn example_response_header_format_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  response 200 header X-Reset-At: { schema: { type: string, format: date-time } }",
+        "revision:",
+        "  response 200 header X-Reset-At: { schema: { type: string, format: date } }",
+        "",
+        "result: response 200 header 'X-Reset-At' format changed (date-time -> date) (breaking).",
+    ], "\n")
+}
+
+priv fn example_response_header_required_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  response 200 header X-Request-Id: { required: true, schema: { type: string } }",
+        "revision:",
+        "  response 200 header X-Request-Id: { schema: { type: string } }",
+        "",
+        "result: response 200 header 'X-Request-Id' is no longer required (breaking).",
+    ], "\n")
+}
+
+priv fn example_discriminator_mapping_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  discriminator:",
+        "    propertyName: type",
+        "    mapping:",
+        "      cat: '#/components/schemas/Cat'",
+        "      dog: '#/components/schemas/Dog'",
+        "revision:",
+        "  discriminator.mapping has only cat",
+        "",
+        "result: request schema discriminator mapping 'dog' removed (breaking).",
+    ], "\n")
+}
+
+priv fn example_security_scheme_flow_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  securitySchemes.oauth2.flows: { clientCredentials: { ... }, implicit: { ... } }",
+        "revision:",
+        "  securitySchemes.oauth2.flows: { clientCredentials: { ... } }",
+        "",
+        "result: security scheme 'oauth2' oauth2 flow 'implicit' removed (breaking).",
+    ], "\n")
+}
+
+priv fn example_security_scheme_scope_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  securitySchemes.oauth2.flows.clientCredentials.scopes: { read: ..., write: ... }",
+        "revision:",
+        "  securitySchemes.oauth2.flows.clientCredentials.scopes: { read: ... }",
+        "",
+        "result: security scheme 'oauth2' oauth2 flow 'clientCredentials' removed scope 'write' (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_header_type_changed() -> RuleInfo {
+    RuleInfo {
+        id: "response-header-type-changed",
+        title: "Response header schema type changed",
+        severity: .Error,
+        what: "The `type` of a response header's schema differs from the base spec.",
+        why: "Clients parse headers by type. Changing an integer header to a string, or the reverse, breaks parsing and validation.",
+        fix: "`bloodoas fix` restores the base spec's `type` on the header schema.",
+        example: example_response_header_type_changed(),
+    }
+}
+
+priv fn rule_response_header_format_changed() -> RuleInfo {
+    RuleInfo {
+        id: "response-header-format-changed",
+        title: "Response header schema format changed",
+        severity: .Error,
+        what: "A response header schema's `format` changed, or a format was added where the base spec had none.",
+        why: "Clients parse header formats such as date-time, uuid and email. A different or new format breaks decoders.",
+        fix: "`bloodoas fix` restores the base spec's `format` on the header schema, or removes it when the base spec had none.",
+        example: example_response_header_format_changed(),
+    }
+}
+
+priv fn rule_response_header_required_removed() -> RuleInfo {
+    RuleInfo {
+        id: "response-header-required-removed",
+        title: "Response header is no longer required",
+        severity: .Error,
+        what: "A response header marked `required: true` in the base spec is no longer required in the revision.",
+        why: "Clients that assume the header is always present, such as pagination cursors, request ids or rate limit headers, can fail when it is missing.",
+        fix: "`bloodoas fix` sets `required: true` on the header again.",
+        example: example_response_header_required_removed(),
+    }
+}
+
+priv fn rule_discriminator_mapping_changed() -> RuleInfo {
+    RuleInfo {
+        id: "discriminator-mapping-changed",
+        title: "Discriminator mapping changed",
+        severity: .Error,
+        what: "A `discriminator.mapping` entry from the base spec is missing from the revision, or points to a different schema.",
+        why: "Clients use the mapping to select the schema for a discriminator value. Removing or redirecting an entry makes that value deserialize to the wrong type or fail.",
+        fix: "`bloodoas fix` restores the removed or changed mapping entry from the base spec.",
+        example: example_discriminator_mapping_changed(),
+    }
+}
+
+priv fn rule_security_scheme_flow_removed() -> RuleInfo {
+    RuleInfo {
+        id: "security-scheme-flow-removed",
+        title: "OAuth2 flow removed",
+        severity: .Error,
+        what: "An OAuth2 security scheme referenced by the base spec no longer lists a flow that the base spec defined.",
+        why: "Clients configured for the removed flow, such as authorization code or client credentials, can no longer authenticate.",
+        fix: "`bloodoas fix` restores the removed flow definition from the base spec.",
+        example: example_security_scheme_flow_removed(),
+    }
+}
+
+priv fn rule_security_scheme_scope_removed() -> RuleInfo {
+    RuleInfo {
+        id: "security-scheme-scope-removed",
+        title: "OAuth2 scope removed",
+        severity: .Error,
+        what: "An OAuth2 flow in a referenced security scheme no longer defines a scope that the base spec defined.",
+        why: "Clients that request the removed scope fail authorization, and tokens carrying it are no longer documented.",
+        fix: "`bloodoas fix` restores the removed scope entry from the base spec.",
+        example: example_security_scheme_scope_removed(),
     }
 }

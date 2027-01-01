@@ -1,0 +1,57 @@
+openapi: 3.0.3
+info:
+  title: Headers
+  version: 1.1.0
+paths:
+  /metrics:
+    get:
+      responses:
+        '200':
+          description: Metrics
+          headers:
+            X-Rate-Limit:
+              required: true
+              schema:
+                type: string
+            X-Reset-At:
+              schema:
+                type: string
+                format: date
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Cat'
+                  - $ref: '#/components/schemas/Dog'
+                discriminator:
+                  propertyName: type
+                  mapping:
+                    cat: '#/components/schemas/Cat'
+  /items:
+    get:
+      responses:
+        '200':
+          description: Items
+        '4XX':
+          description: Client error
+components:
+  schemas:
+    Cat:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [cat]
+        meow:
+          type: boolean
+    Dog:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [dog]
+        bark:
+          type: boolean
