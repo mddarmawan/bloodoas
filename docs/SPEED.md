@@ -46,8 +46,8 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
   report from its own engine. The table compares the cost of loading and analyzing the same two
   documents with each tool's natural command, not identical work.
 - **Numbers vary between runs.** Medians on this machine have ranged from 388 to 886 ms for
-  BloodOAS, 1463 to 2220 ms for oasdiff and 674 to 1056 ms for openapi-changes on the Stripe spec,
-  and from 3.4 to 6.0 ms for BloodOAS on the Petstore fixture. One 0.4.0 run had openapi-changes
+  BloodOAS, 1463 to 2365 ms for oasdiff and 674 to 1089 ms for openapi-changes on the Stripe spec,
+  and from 3.4 to 6.3 ms for BloodOAS on the Petstore fixture. One 0.4.0 run had openapi-changes
   slightly ahead of BloodOAS on the Stripe spec (689 vs 722 ms). The 0.5.0 build added two rules
   and still got faster there because all schema checks now share one traversal of the operation
   list. The 0.6.0 build added `allOf` merging, 0.7.0 added path template matching plus caching of
