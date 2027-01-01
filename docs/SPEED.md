@@ -14,7 +14,7 @@ them.
 
 | Tool | Version | Where it came from | Timed command |
 |---|---|---|---|
-| bloodoas | 0.13.0 | built from this checkout | `bloodoas check base rev` |
+| bloodoas | 0.13.1 | built from this checkout | `bloodoas check base rev` |
 | oasdiff | 1.46.0 | `oasdiff_1.46.0_darwin_all.tar.gz` GitHub release | `oasdiff breaking base rev` |
 | openapi-changes | 0.6.0 | `openapi-changes_0.6.0_darwin_arm64.tar.gz` GitHub release | `openapi-changes report base rev` |
 
@@ -54,8 +54,9 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
   schema checks per operation, 0.8.0 changed only output handling, 0.9.0 added two rules, 0.10.0
   was a display-name and version rollover, 0.11.0 added the WebAssembly exports for the npm
   package, 0.12.0 adds `media-type-removed` and the playground, 0.12.1 cleans the npm package
-  metadata and adds TypeScript declarations, and 0.13.0 adds external `$ref` bundling. Rerun
-  `bench/run.sh` to see numbers for your machine and load.
+  metadata and adds TypeScript declarations, 0.13.0 adds external `$ref` bundling, and 0.13.1
+  changes only release publishing. The 0.13.1 run was noisier than 0.13.0 on the same machine, with
+  every tool slower. Rerun `bench/run.sh` to see numbers for your machine and load.
 - **Exit codes differ by design.** `bloodoas check` exits 1 when breaking changes reach `fail_on`
   (default `error`). `oasdiff breaking` exits 0 unless `--fail-on` is passed; `openapi-changes
   report` exits 0. Timings measure analysis, not failure policy.
@@ -80,15 +81,15 @@ Raw output from the run shown in the README:
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.13.0 | 4.2 | 4.3 | 3.9 | 2.1 | 0.89 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 16.1 | 16.0 | 14.7 | 20.7 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 35.6 | 38.6 | 33.9 | 37.0 | 56.34 | 0 |
+| bloodoas | bloodoas 0.13.1 | 6.3 | 6.2 | 4.2 | 2.1 | 0.89 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 21.0 | 21.1 | 18.1 | 20.9 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 42.9 | 43.4 | 38.0 | 36.9 | 56.34 | 0 |
 
 ### Stripe OpenAPI 3 (8317513 bytes, 431 paths, one operation removed)
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.13.0 | 578.4 | 577.6 | 570.8 | 68.4 | 0.89 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 1857.8 | 1863.2 | 1824.0 | 587.7 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 841.9 | 842.0 | 825.8 | 634.1 | 56.34 | 0 |
+| bloodoas | bloodoas 0.13.1 | 638.7 | 642.2 | 581.0 | 68.5 | 0.89 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 2365.3 | 2338.1 | 1888.3 | 599.2 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 1089.2 | 1086.0 | 1021.1 | 629.8 | 56.34 | 0 |
 ```

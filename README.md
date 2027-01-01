@@ -14,7 +14,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 4.2 ms and the 8.3 MB Stripe spec in 578 ms, uses 68.4 MB peak memory and ships as a 0.89 MB binary: 3.8x, 3.2x, 8.6x and 43x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 6.3 ms and the 8.3 MB Stripe spec in 639 ms, uses 68.5 MB peak memory and ships as a 0.89 MB binary: 3.3x, 3.7x, 8.7x and 43x better than oasdiff.">
   </picture>
 </p>
 
@@ -24,7 +24,7 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.13.0).** Thirteen rules, `check` / `explain` / `fix` / `bless` / `rules`
+> **Status: early (0.13.1).** Thirteen rules, `check` / `explain` / `fix` / `bless` / `rules`
 > commands, specs from files or git refs, multi-file specs with external `$ref` bundling, `allOf`
 > schema composition, path template normalization, a policy file, `bloodoas.bless.yaml` for
 > accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown output, PR comments from the
@@ -76,9 +76,9 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
 | **Binary size** | **0.89 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **4.2 ms** | 16.1 ms | 35.6 ms |
-| **Stripe spec, 8.3 MB (median)** | **578 ms** | 1858 ms | 842 ms |
-| **Peak memory on Stripe** | **68.4 MB** | 588 MB | 634 MB |
+| **Petstore fixture (median)** | **6.3 ms** | 21.0 ms | 42.9 ms |
+| **Stripe spec, 8.3 MB (median)** | **639 ms** | 2365 ms | 1089 ms |
+| **Peak memory on Stripe** | **68.5 MB** | 599 MB | 630 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -98,21 +98,23 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | BloodOAS | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **4.2 ms** | 16.1 ms | 35.6 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **578.4 ms** | 1857.8 ms | 841.9 ms |
-| Stripe, peak RSS | **68.4 MB** | 587.7 MB | 634.1 MB |
+| Petstore fixture (1 KB, 4 operations), median | **6.3 ms** | 21.0 ms | 42.9 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **638.7 ms** | 2365.3 ms | 1089.2 ms |
+| Stripe, peak RSS | **68.5 MB** | 599.2 MB | 629.8 MB |
 | Binary size | **0.89 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
 analyzing the same two documents on one machine; reproduce it with `bench/run.sh`. Medians move
 between runs: on this machine the Stripe figure has ranged from 388 to 886 ms for BloodOAS, 1463
-to 2220 ms for oasdiff and 674 to 1056 ms for openapi-changes, and BloodOAS has ranged from 3.4
-to 6.0 ms on the Petstore fixture. Builds before 0.5.0 scanned each operation's schemas once per
+to 2365 ms for oasdiff and 674 to 1089 ms for openapi-changes, and BloodOAS has ranged from 3.4
+to 6.3 ms on the Petstore fixture. The 0.13.1 run was noisier than 0.13.0 on the same machine,
+with every tool slower. Builds before 0.5.0 scanned each operation's schemas once per
 rule; 0.5.0 consolidated that into one traversal, 0.6.0 added `allOf` merging, 0.7.0 cached the
 schema checks per operation and built path matching tables once, and 0.12.0 added the media-type
-rule, and 0.13.0 adds external `$ref` bundling (a quick text scan on single-file specs). Rerun
-the benchmark on your own hardware before trusting a ratio.
+rule, 0.13.0 adds external `$ref` bundling (a quick text scan on single-file specs), and 0.13.1
+only changes release publishing. Rerun the benchmark on your own hardware before trusting a
+ratio.
 
 ## Try it in 30 seconds
 
@@ -278,7 +280,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.13.0
+  - uses: mddarmawan/bloodoas@v0.13.1
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
