@@ -14,7 +14,7 @@ them.
 
 | Tool | Version | Where it came from | Timed command |
 |---|---|---|---|
-| bloodoas | 0.17.0 | built from this checkout | `bloodoas check base rev` |
+| bloodoas | 0.18.0 | built from this checkout | `bloodoas check base rev` |
 | oasdiff | 1.46.0 | `oasdiff_1.46.0_darwin_all.tar.gz` GitHub release | `oasdiff breaking base rev` |
 | openapi-changes | 0.6.0 | `openapi-changes_0.6.0_darwin_arm64.tar.gz` GitHub release | `openapi-changes report base rev` |
 
@@ -41,7 +41,7 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
 
 ## Caveats
 
-- **Different rule sets.** `bloodoas` implements 36 rules and prints a text or JSON report;
+- **Different rule sets.** `bloodoas` implements 39 rules and prints a text or JSON report;
   `oasdiff breaking` implements a much larger rule catalogue; `openapi-changes report` emits a JSON
   report from its own engine. The table compares the cost of loading and analyzing the same two
   documents with each tool's natural command, not identical work.
@@ -57,10 +57,12 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
   metadata and adds TypeScript declarations, 0.13.0 adds external `$ref` bundling, 0.13.1 changes
   only release publishing, 0.14.0 adds ten rules (23 total), 0.15.0 adds nested, array item and
   union schema traversal plus a memoized structural equality pass, 0.16.0 adds six rules (30 total)
-  plus parameter `content` schema support, and 0.17.0 adds six rules (36 total) for response header
-  schemas, discriminator mappings and OAuth2 flows and scopes, plus response range coverage. Peak
-  RSS on Stripe rose from 68.4 MB to 78.9 MB and the binary from 0.99 MB to 1.10 MB across these
-  schema and rule additions. Rerun `bench/run.sh` to see numbers for your machine and load.
+  plus parameter `content` schema support, 0.17.0 adds six rules (36 total) for response header
+  schemas, discriminator mappings and OAuth2 flows and scopes, plus response range coverage, and
+  0.18.0 adds three rules (39 total) for security credentials and endpoints and response header
+  enums. Peak RSS on Stripe rose from 68.4 MB to 79.0 MB and the binary from 0.99 MB to 1.11 MB
+  across these schema and rule additions. Rerun `bench/run.sh` to see numbers for your machine and
+  load.
 - **Exit codes differ by design.** `bloodoas check` exits 1 when breaking changes reach `fail_on`
   (default `error`). `oasdiff breaking` exits 0 unless `--fail-on` is passed; `openapi-changes
   report` exits 0. Timings measure analysis, not failure policy.
@@ -85,15 +87,15 @@ Raw output from the run shown in the README:
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.17.0 | 4.2 | 4.9 | 3.5 | 2.3 | 1.10 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 13.9 | 14.0 | 12.6 | 21.7 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 29.7 | 29.8 | 29.2 | 36.1 | 56.34 | 0 |
+| bloodoas | bloodoas 0.18.0 | 3.8 | 4.0 | 3.3 | 2.4 | 1.11 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 13.4 | 13.1 | 12.0 | 21.1 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 29.2 | 29.2 | 27.9 | 36.8 | 56.34 | 0 |
 
 ### Stripe OpenAPI 3 (8317513 bytes, 431 paths, one operation removed)
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.17.0 | 423.3 | 425.3 | 418.0 | 78.9 | 1.10 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 1525.0 | 1523.8 | 1500.4 | 671.0 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 714.3 | 713.9 | 693.4 | 628.8 | 56.34 | 0 |
+| bloodoas | bloodoas 0.18.0 | 416.8 | 417.2 | 413.5 | 79.0 | 1.11 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 1511.8 | 1507.0 | 1453.3 | 621.1 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 693.8 | 693.9 | 681.1 | 628.9 | 56.34 | 0 |
 ```

@@ -8,16 +8,16 @@ Commands: `bloodoas check base rev`, `oasdiff breaking base rev`, `openapi-chang
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.17.0 | 4.2 | 4.9 | 3.5 | 2.3 | 1.10 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 13.9 | 14.0 | 12.6 | 21.7 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 29.7 | 29.8 | 29.2 | 36.1 | 56.34 | 0 |
+| bloodoas | bloodoas 0.18.0 | 3.8 | 4.0 | 3.3 | 2.4 | 1.11 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 13.4 | 13.1 | 12.0 | 21.1 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 29.2 | 29.2 | 27.9 | 36.8 | 56.34 | 0 |
 
 
 ### Stripe OpenAPI 3 (8317513 bytes, 431 paths, one operation removed)
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.17.0 | 423.3 | 425.3 | 418.0 | 78.9 | 1.10 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 1525.0 | 1523.8 | 1500.4 | 671.0 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 714.3 | 713.9 | 693.4 | 628.8 | 56.34 | 0 |
+| bloodoas | bloodoas 0.18.0 | 416.8 | 417.2 | 413.5 | 79.0 | 1.11 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 1511.8 | 1507.0 | 1453.3 | 621.1 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 693.8 | 693.9 | 681.1 | 628.9 | 56.34 | 0 |
 
