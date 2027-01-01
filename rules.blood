@@ -138,6 +138,14 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_response_body_became_nullable(),
         rule_request_body_nullable_changed(),
         rule_parameter_nullable_changed(),
+        rule_parameter_property_required_added(),
+        rule_parameter_property_removed(),
+        rule_parameter_property_type_changed(),
+        rule_parameter_property_enum_values_removed(),
+        rule_parameter_property_nullable_changed(),
+        rule_type_list_narrowed(),
+        rule_type_list_widened(),
+        rule_request_body_enum_added(),
     ]
 }
 
@@ -1580,5 +1588,220 @@ priv fn rule_parameter_nullable_changed() -> RuleInfo {
         why: "Clients that send null for the parameter now fail validation even though the base contract allowed it.",
         fix: "`bloodoas fix` restores the base `nullable` setting and `type` on the parameter schema.",
         example: example_parameter_nullable_changed(),
+    }
+}
+
+priv fn example_parameter_property_required_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  query parameter filter schema:",
+        "    type: object",
+        "    properties:",
+        "      status: { type: string }",
+        "      limit: { type: integer }",
+        "revision:",
+        "  query parameter filter schema:",
+        "    type: object",
+        "    required: [status]",
+        "",
+        "result: GET /items parameter 'filter' (query) property 'status' is now required (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_property_required_added() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-property-required-added",
+        title: "Parameter object property required",
+        severity: .Error,
+        what: "An object-valued query, header or cookie parameter schema now requires a property that was optional or absent in the base spec.",
+        why: "Clients that serialize the parameter object without that property now send payloads that fail parameter validation.",
+        fix: "`bloodoas fix` removes the property from the parameter schema `required` list so it is optional again.",
+        example: example_parameter_property_required_added(),
+    }
+}
+
+priv fn example_parameter_property_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  query parameter filter schema:",
+        "    type: object",
+        "    properties:",
+        "      status: { type: string }",
+        "      sort: { type: string }",
+        "revision:",
+        "  query parameter filter schema:",
+        "    type: object",
+        "    properties:",
+        "      status: { type: string }",
+        "",
+        "result: POST /search parameter 'filter' (query) property 'sort' removed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_property_removed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-property-removed",
+        title: "Parameter object property removed",
+        severity: .Error,
+        what: "A property documented on an object-valued query, header or cookie parameter schema is missing in the revision.",
+        why: "Clients that still serialize the removed property lose a documented field and servers may reject or ignore the value.",
+        fix: "`bloodoas fix` copies the removed property from the base parameter schema back into the revision, including required membership.",
+        example: example_parameter_property_removed(),
+    }
+}
+
+priv fn example_parameter_property_type_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  header parameter X-Filter schema:",
+        "    type: object",
+        "    properties:",
+        "      limit: { type: integer }",
+        "revision:",
+        "  header parameter X-Filter schema:",
+        "    type: object",
+        "    properties:",
+        "      limit: { type: string }",
+        "",
+        "result: GET /items parameter 'X-Filter' (header) property 'limit' type changed (integer -> string) (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_property_type_changed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-property-type-changed",
+        title: "Parameter object property type changed",
+        severity: .Error,
+        what: "A property on an object-valued query, header or cookie parameter schema changed its declared `type`, including OpenAPI 3.1 type lists.",
+        why: "Clients that serialize the old property type emit values the parameter schema no longer accepts.",
+        fix: "`bloodoas fix` restores the base `type` value on the parameter property schema.",
+        example: example_parameter_property_type_changed(),
+    }
+}
+
+priv fn example_parameter_property_enum_values_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  query parameter filter schema:",
+        "    type: object",
+        "    properties:",
+        "      status: { type: string, enum: [open, closed] }",
+        "revision:",
+        "  query parameter filter schema:",
+        "    type: object",
+        "    properties:",
+        "      status: { type: string, enum: [open] }",
+        "",
+        "result: GET /items parameter 'filter' (query) property 'status' enum removed values: closed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_property_enum_values_removed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-property-enum-values-removed",
+        title: "Parameter object property enum values removed",
+        severity: .Error,
+        what: "An enum on a property of an object-valued query, header or cookie parameter schema lost allowed values compared with the base spec.",
+        why: "Clients that send the removed value inside the parameter object now fail validation.",
+        fix: "`bloodoas fix` adds the removed enum values back on the parameter property while keeping any new ones.",
+        example: example_parameter_property_enum_values_removed(),
+    }
+}
+
+priv fn example_parameter_property_nullable_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  cookie parameter prefs schema:",
+        "    type: object",
+        "    properties:",
+        "      cursor: { type: string, nullable: true }",
+        "revision:",
+        "  cookie parameter prefs schema:",
+        "    type: object",
+        "    properties:",
+        "      cursor: { type: string }",
+        "",
+        "result: GET /items parameter 'prefs' (cookie) property 'cursor' is no longer nullable (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_property_nullable_changed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-property-nullable-changed",
+        title: "Parameter object property nullable changed",
+        severity: .Error,
+        what: "A property on an object-valued query, header or cookie parameter schema stops allowing null compared with the base spec.",
+        why: "Clients that serialize null for that property now send a parameter value that fails validation.",
+        fix: "`bloodoas fix` restores the base `nullable` setting and `type` on the parameter property schema.",
+        example: example_parameter_property_nullable_changed(),
+    }
+}
+
+priv fn example_type_list_narrowed() -> str {
+    std.text.join([
+        "base spec:",
+        "  requestBody schema: { type: [string, number] }",
+        "revision:",
+        "  requestBody schema: { type: [string] }",
+        "",
+        "result: POST /notes request schema type list narrowed (string | number -> string) (breaking).",
+    ], "\n")
+}
+
+priv fn rule_type_list_narrowed() -> RuleInfo {
+    RuleInfo {
+        id: "type-list-narrowed",
+        title: "Type list narrowed",
+        severity: .Error,
+        what: "A request body schema, body property, array item or parameter using an OpenAPI 3.1 `type` list no longer accepts a non-null type the base spec allowed.",
+        why: "Clients that send values of a removed type were valid under the base contract and now fail validation.",
+        fix: "`bloodoas fix` restores the base `type` value, including the full type list, on the request schema or parameter.",
+        example: example_type_list_narrowed(),
+    }
+}
+
+priv fn example_type_list_widened() -> str {
+    std.text.join([
+        "base spec:",
+        "  response 200 schema: { type: [string] }",
+        "revision:",
+        "  response 200 schema: { type: [string, number] }",
+        "",
+        "result: GET /items response 200 schema type list widened (string -> string | number) (breaking).",
+    ], "\n")
+}
+
+priv fn rule_type_list_widened() -> RuleInfo {
+    RuleInfo {
+        id: "type-list-widened",
+        title: "Type list widened",
+        severity: .Error,
+        what: "A response body schema, body property or array item using an OpenAPI 3.1 `type` list adds a non-null type the base spec did not allow.",
+        why: "Clients generated for the base type list can fail to decode or validate values of the added type.",
+        fix: "`bloodoas fix` restores the base `type` value, including the full type list, on the response schema or property.",
+        example: example_type_list_widened(),
+    }
+}
+
+priv fn example_request_body_enum_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  POST /notes requestBody schema: { type: string }",
+        "revision:",
+        "  POST /notes requestBody schema: { type: string, enum: [public, private] }",
+        "",
+        "result: POST /notes request schema enum restriction added: public, private (breaking).",
+    ], "\n")
+}
+
+priv fn rule_request_body_enum_added() -> RuleInfo {
+    RuleInfo {
+        id: "request-body-enum-added",
+        title: "Request body enum restriction added",
+        severity: .Error,
+        what: "A request body schema root, array item schema or union branch root gains an `enum` restriction where the base spec had none.",
+        why: "Clients that send values outside the new enum were accepted before and now fail validation.",
+        fix: "`bloodoas fix` removes the added `enum` restriction from the request schema.",
+        example: example_request_body_enum_added(),
     }
 }

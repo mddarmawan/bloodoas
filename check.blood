@@ -50,6 +50,12 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     check_parameter_format_changed(old, new, ops, mut findings)
     check_parameter_constraint_tightened(old, new, ops, mut findings)
     check_parameter_nullable_changed(old, new, ops, mut findings)
+    check_parameter_type_lists(old, new, ops, mut findings)
+    check_parameter_property_required_added(old, new, ops, mut findings)
+    check_parameter_property_removed(old, new, ops, mut findings)
+    check_parameter_property_type_changed(old, new, ops, mut findings)
+    check_parameter_property_enum_values_removed(old, new, ops, mut findings)
+    check_parameter_property_nullable_changed(old, new, ops, mut findings)
     check_request_body_removed(old, new, ops, mut findings)
     append_findings(mut findings, schema.request_enum_added)
     append_findings(mut findings, schema.additional_props_tightened)
@@ -70,6 +76,9 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     check_parameter_content_type_changed(old, new, ops, mut findings)
     check_media_type_schema_removed(old, new, ops, mut findings)
     append_findings(mut findings, schema.union_added)
+    append_findings(mut findings, schema.type_list_narrowed)
+    append_findings(mut findings, schema.type_list_widened)
+    append_findings(mut findings, schema.request_body_enum_added)
     findings
 }
 
@@ -786,6 +795,70 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 subject: f.subject.clone(),
                 action: "allowed null again as in the base spec",
             })
+        } else if f.rule == "parameter-property-required-added" {
+            let next = fix_required_field_added(move fixed, f.pointer, f.field)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "made the parameter property optional again",
+            })
+        } else if f.rule == "parameter-property-removed" {
+            let next = fix_response_property_removed(old, move fixed, f.old_pointer, f.pointer, f.field)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the parameter property from the base spec",
+            })
+        } else if f.rule == "parameter-property-type-changed" {
+            let next = fix_flag_restored_from_base(old, move fixed, f.old_pointer, f.pointer, "type")
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the parameter property type from the base spec",
+            })
+        } else if f.rule == "parameter-property-enum-values-removed" {
+            let next = fix_enum_values_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored removed parameter property enum values from the base spec",
+            })
+        } else if f.rule == "parameter-property-nullable-changed" {
+            let next = fix_nullable_changed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "allowed null on the parameter property again as in the base spec",
+            })
+        } else if f.rule == "type-list-narrowed" {
+            let next = fix_flag_restored_from_base(old, move fixed, f.old_pointer, f.pointer, "type")
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the type list from the base spec",
+            })
+        } else if f.rule == "type-list-widened" {
+            let next = fix_flag_restored_from_base(old, move fixed, f.old_pointer, f.pointer, "type")
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the type list from the base spec",
+            })
+        } else if f.rule == "request-body-enum-added" {
+            let next = fix_enum_restriction_added(move fixed, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "removed the added request enum restriction",
+            })
         }
     }
     let repaired = repair_imported_refs(old, fixed)
@@ -1235,6 +1308,9 @@ pub struct SchemaFindings {
     pub request_body_nullable_changed: Vec<Finding>,
     pub response_body_nullable_added: Vec<Finding>,
     pub union_added: Vec<Finding>,
+    pub type_list_narrowed: Vec<Finding>,
+    pub type_list_widened: Vec<Finding>,
+    pub request_body_enum_added: Vec<Finding>,
 }
 
 priv fn append_findings(mut findings: Vec<Finding>, list: Vec<Finding>) {
@@ -1799,6 +1875,9 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
     let response_additional_props_widened: Vec<Finding> = []
     let request_body_nullable_changed: Vec<Finding> = []
     let response_body_nullable_added: Vec<Finding> = []
+    let type_list_narrowed: Vec<Finding> = []
+    let type_list_widened: Vec<Finding> = []
+    let request_body_enum_added: Vec<Finding> = []
     for i in 0..pairs.len() {
         let pair = pairs[i].clone()
         let op = pair.op.clone()
@@ -1852,6 +1931,10 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
             old, new, op, ou, nu2, old_props, new_props, prefix, mut response_constraint_loosened
         )
         check_response_body_constraint_pair(old, new, op, ou, nu2, prefix, mut response_body_constraint_loosened)
+        check_type_list_pair(
+            old, new, op, ou, nu2, old_props, new_props, prefix, mut type_list_narrowed, mut type_list_widened
+        )
+        check_request_body_enum_added_pair(old, new, op, ou, nu2, prefix, mut request_body_enum_added)
     }
     SchemaFindings {
         required_added,
@@ -1879,6 +1962,9 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
         request_body_nullable_changed,
         response_body_nullable_added,
         union_added,
+        type_list_narrowed,
+        type_list_widened,
+        request_body_enum_added,
     }
 }
 
@@ -4394,7 +4480,75 @@ priv fn compare_root_type_nodes(
         })
         return
     }
+    if has_type_list(old_node) || has_type_list(new_node) {
+        let old_label = type_decl_label(old_node)
+        let new_label = type_decl_label(new_node)
+        if old_label.len() > 0 && new_label.len() > 0 {
+            let old_names = non_null_type_names(old_node)
+            let new_names = non_null_type_names(new_node)
+            if code.len() == 0 {
+                let missing = type_names_missing(old_names, new_names)
+                if missing.len() > 0 {
+                    let subject = "$verb ${op.path} request $schema_text type list narrowed ($old_label -> $new_label)"
+                    findings.push(Finding {
+                        rule: "type-list-narrowed",
+                        severity: .Error,
+                        path: op.path.clone(),
+                        old_path: op.old_path.clone(),
+                        method: op.method.clone(),
+                        response_code: "",
+                        field: field.clone(),
+                        pointer: new_ptr.clone(),
+                        old_pointer: old_ptr.clone(),
+                        subject,
+                        message: "Request $schema_text of $verb ${op.path} no longer accepts every type the base type list allowed ($old_label -> $new_label); clients that send the removed types now fail validation. Run `bloodoas fix` to restore it.",
+                    })
+                }
+            } else {
+                let added = type_names_missing(new_names, old_names)
+                if added.len() > 0 {
+                    let subject = "$verb ${op.path} response ${code} $schema_text type list widened ($old_label -> $new_label)"
+                    findings.push(Finding {
+                        rule: "type-list-widened",
+                        severity: .Error,
+                        path: op.path.clone(),
+                        old_path: op.old_path.clone(),
+                        method: op.method.clone(),
+                        response_code: code.clone(),
+                        field: field.clone(),
+                        pointer: new_ptr.clone(),
+                        old_pointer: old_ptr.clone(),
+                        subject,
+                        message: "Response $schema_text of $verb ${op.path} (${code}) can now return types the base type list did not allow ($old_label -> $new_label); clients that decode or validate the old types can break. Run `bloodoas fix` to restore it.",
+                    })
+                }
+            }
+        }
+    }
     if code.len() == 0 {
+        let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
+        let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
+        if old_enum.len() == 0 && new_enum.len() > 0 {
+            let labels: Vec<str> = []
+            for v in new_enum {
+                labels.push(enum_label(v))
+            }
+            let text = std.text.join(labels, ", ")
+            let subject = "$verb ${op.path} request $schema_text enum restriction added: $text"
+            findings.push(Finding {
+                rule: "request-body-enum-added",
+                severity: .Error,
+                path: op.path.clone(),
+                old_path: op.old_path.clone(),
+                method: op.method.clone(),
+                response_code: "",
+                field: field.clone(),
+                pointer: new_ptr.clone(),
+                old_pointer: old_ptr.clone(),
+                subject,
+                message: "Request $schema_text of $verb ${op.path} now restricts allowed values to: $text; clients that send other values can now fail validation. Run `bloodoas fix` to remove the restriction.",
+            })
+        }
         let changes = tightened_constraints(old_node, new_node)
         if changes.len() > 0 {
             let labels: Vec<str> = []
@@ -5198,4 +5352,462 @@ priv fn fix_media_type_schema_removed(
     if old_schema_opt is .None { return cur }
     let old_schema = old_schema_opt ?? .Null
     pointer_set(cur, new_ptr, old_schema)
+}
+
+// ---------------------------------------------------------------------------
+// Object-valued parameter properties, OpenAPI 3.1 type lists and request
+// body enum restrictions
+// ---------------------------------------------------------------------------
+
+@derive(Eq, Show)
+pub struct ParamSchemaPair {
+    pub op: OpRef,
+    pub param: ParamUse,
+    pub old_ptr: str,
+    pub new_ptr: str,
+}
+
+priv fn collect_param_schema_pairs(old: Value, new: Value, ops: Vec<OpRef>) -> Vec<ParamSchemaPair> {
+    let out: Vec<ParamSchemaPair> = []
+    for op in ops {
+        let old_params = collect_parameters(old, op.old_path, op.method)
+        let new_params = collect_parameters(new, op.path, op.method)
+        for prev in old_params {
+            let found = find_param(new_params, prev.name, prev.location)
+            if found is .Some(np) {
+                let old_ptr_opt = param_schema_ptr(old, prev.pointer)
+                let new_ptr_opt = param_schema_ptr(new, np.pointer)
+                if old_ptr_opt is .Some(old_ptr) {
+                    if new_ptr_opt is .Some(new_ptr) {
+                        out.push(ParamSchemaPair {
+                            op: op.clone(),
+                            param: prev.clone(),
+                            old_ptr: old_ptr.clone(),
+                            new_ptr: new_ptr.clone(),
+                        })
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn declared_type_names(v: Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .Str { s } => if s.len() > 0 { out.push(s.clone()) },
+        .Seq { items } => {
+            for it in items {
+                match it {
+                    .Str { s } => if s.len() > 0 { out.push(s.clone()) },
+                    _ => {},
+                }
+            }
+        },
+        _ => {},
+    }
+    out
+}
+
+priv fn non_null_types_of(names: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in names {
+        if n != "null" { out.push(n.clone()) }
+    }
+    out
+}
+
+priv fn has_type_list(node: Value) -> bool {
+    match map_lookup(node, "type") {
+        .Some(tv) => match tv {
+            .Seq { .. } => true,
+            _ => false,
+        },
+        .None => false,
+    }
+}
+
+priv fn type_decl_label(node: Value) -> str {
+    let names = declared_type_names(map_lookup(node, "type") ?? .Null)
+    std.text.join(names, " | ")
+}
+
+priv fn non_null_type_names(node: Value) -> Vec<str> {
+    non_null_types_of(declared_type_names(map_lookup(node, "type") ?? .Null))
+}
+
+priv fn non_null_type_label(node: Value) -> str {
+    let names = non_null_type_names(node)
+    std.text.join(names, " | ")
+}
+
+priv fn type_names_missing(left: Vec<str>, right: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in left {
+        if !string_list_has(right, n) { out.push(n.clone()) }
+    }
+    out
+}
+
+priv fn check_type_list_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    old_props: Vec<PropUse>,
+    new_props: Vec<PropUse>,
+    prefix: str,
+    mut narrowed: Vec<Finding>,
+    mut widened: Vec<Finding>,
+) {
+    if old_props.len() > 0 && new_props.len() > 0 {
+        for pe in old_props {
+            let found = find_prop(new_props, pe.name)
+            if found is .Some(np) {
+                let old_node = pointer_view(old, pe.pointer) ?? .Null
+                let new_node = pointer_view(new, np.pointer) ?? .Null
+                if !has_type_list(old_node) && !has_type_list(new_node) { continue }
+                let old_label = type_decl_label(old_node)
+                let new_label = type_decl_label(new_node)
+                if old_label.len() == 0 || new_label.len() == 0 || old_label == new_label { continue }
+                let raw_name = pe.name.clone()
+                let name = field_display(prefix, pe.name)
+                let verb = method_upper(op.method)
+                if ou.response_code == "" {
+                    let missing = type_names_missing(non_null_type_names(old_node), non_null_type_names(new_node))
+                    if missing.len() == 0 { continue }
+                    let subject = "$verb ${op.path} request property '$name' type list narrowed ($old_label -> $new_label)"
+                    narrowed.push(Finding {
+                        rule: "type-list-narrowed",
+                        severity: .Error,
+                        path: op.path.clone(),
+                        old_path: op.old_path.clone(),
+                        method: op.method.clone(),
+                        response_code: "",
+                        field: raw_name,
+                        pointer: np.pointer.clone(),
+                        old_pointer: pe.pointer.clone(),
+                        subject,
+                        message: "Property '$name' of $verb ${op.path} no longer accepts every type the base type list allowed ($old_label -> $new_label); clients that send the removed types now fail validation. Run `bloodoas fix` to restore it.",
+                    })
+                } else {
+                    let added = type_names_missing(non_null_type_names(new_node), non_null_type_names(old_node))
+                    if added.len() == 0 { continue }
+                    let subject = "$verb ${op.path} response ${ou.response_code} property '$name' type list widened ($old_label -> $new_label)"
+                    widened.push(Finding {
+                        rule: "type-list-widened",
+                        severity: .Error,
+                        path: op.path.clone(),
+                        old_path: op.old_path.clone(),
+                        method: op.method.clone(),
+                        response_code: ou.response_code.clone(),
+                        field: raw_name,
+                        pointer: np.pointer.clone(),
+                        old_pointer: pe.pointer.clone(),
+                        subject,
+                        message: "Response property '$name' of $verb ${op.path} (${ou.response_code}) can now return types the base type list did not allow ($old_label -> $new_label); clients that decode or validate the old types can break. Run `bloodoas fix` to restore it.",
+                    })
+                }
+            }
+        }
+    }
+    if !is_nested_schema_root(prefix) { return }
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    if !has_type_list(old_node) && !has_type_list(new_node) { return }
+    let old_label = type_decl_label(old_node)
+    let new_label = type_decl_label(new_node)
+    if old_label.len() == 0 || new_label.len() == 0 || old_label == new_label { return }
+    let verb = method_upper(op.method)
+    let schema_text = "property '$prefix'"
+    if ou.response_code == "" {
+        let missing = type_names_missing(non_null_type_names(old_node), non_null_type_names(new_node))
+        if missing.len() == 0 { return }
+        let subject = "$verb ${op.path} request $schema_text type list narrowed ($old_label -> $new_label)"
+        narrowed.push(Finding {
+            rule: "type-list-narrowed",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: "",
+            field: prefix.clone(),
+            pointer: nu.pointer.clone(),
+            old_pointer: ou.pointer.clone(),
+            subject,
+            message: "Request $schema_text of $verb ${op.path} no longer accepts every type the base type list allowed ($old_label -> $new_label); clients that send the removed types now fail validation. Run `bloodoas fix` to restore it.",
+        })
+    } else {
+        let added = type_names_missing(non_null_type_names(new_node), non_null_type_names(old_node))
+        if added.len() == 0 { return }
+        let subject = "$verb ${op.path} response ${ou.response_code} $schema_text type list widened ($old_label -> $new_label)"
+        widened.push(Finding {
+            rule: "type-list-widened",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: ou.response_code.clone(),
+            field: prefix.clone(),
+            pointer: nu.pointer.clone(),
+            old_pointer: ou.pointer.clone(),
+            subject,
+            message: "Response $schema_text of $verb ${op.path} (${ou.response_code}) can now return types the base type list did not allow ($old_label -> $new_label); clients that decode or validate the old types can break. Run `bloodoas fix` to restore it.",
+        })
+    }
+}
+
+priv fn check_request_body_enum_added_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    if ou.response_code != "" { return }
+    if !is_nested_schema_root(prefix) { return }
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
+    let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
+    if old_enum.len() > 0 || new_enum.len() == 0 { return }
+    let labels: Vec<str> = []
+    for v in new_enum {
+        labels.push(enum_label(v))
+    }
+    let text = std.text.join(labels, ", ")
+    let verb = method_upper(op.method)
+    let subject = "$verb ${op.path} request property '$prefix' enum restriction added: $text"
+    findings.push(Finding {
+        rule: "request-body-enum-added",
+        severity: .Error,
+        path: op.path.clone(),
+        old_path: op.old_path.clone(),
+        method: op.method.clone(),
+        response_code: "",
+        field: prefix.clone(),
+        pointer: nu.pointer.clone(),
+        old_pointer: ou.pointer.clone(),
+        subject,
+        message: "Request property '$prefix' on $verb ${op.path} now restricts allowed values to: $text; clients that send other values can now fail validation. Run `bloodoas fix` to remove the restriction.",
+    })
+}
+
+priv fn check_parameter_type_lists(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    let pairs = collect_param_schema_pairs(old, new, ops)
+    for pair in pairs {
+        let old_node = pointer_view(old, pair.old_ptr) ?? .Null
+        let new_node = pointer_view(new, pair.new_ptr) ?? .Null
+        if !has_type_list(old_node) && !has_type_list(new_node) { continue }
+        let old_label = type_decl_label(old_node)
+        let new_label = type_decl_label(new_node)
+        if old_label.len() == 0 || new_label.len() == 0 || old_label == new_label { continue }
+        let missing = type_names_missing(non_null_type_names(old_node), non_null_type_names(new_node))
+        if missing.len() == 0 { continue }
+        let verb = method_upper(pair.op.method)
+        let subject = "$verb ${pair.op.path} parameter '${pair.param.name}' (${pair.param.location}) type list narrowed ($old_label -> $new_label)"
+        findings.push(Finding {
+            rule: "type-list-narrowed",
+            severity: .Error,
+            path: pair.op.path.clone(),
+            old_path: pair.op.old_path.clone(),
+            method: pair.op.method.clone(),
+            response_code: "",
+            field: pair.param.name.clone(),
+            pointer: pair.new_ptr.clone(),
+            old_pointer: pair.old_ptr.clone(),
+            subject,
+            message: "Parameter '${pair.param.name}' (${pair.param.location}) of $verb ${pair.op.path} no longer accepts every type the base type list allowed ($old_label -> $new_label); clients that send the removed types now fail validation. Run `bloodoas fix` to restore it.",
+        })
+    }
+}
+
+priv fn check_parameter_property_required_added(
+    old: Value,
+    new: Value,
+    ops: Vec<OpRef>,
+    mut findings: Vec<Finding>,
+) {
+    let pairs = collect_param_schema_pairs(old, new, ops)
+    for pair in pairs {
+        if pair.param.location == "path" { continue }
+        let old_req = effective_required(old, pair.old_ptr)
+        let new_req = effective_required(new, pair.new_ptr)
+        for req in new_req {
+            if req_has(old_req, req.name) { continue }
+            let verb = method_upper(pair.op.method)
+            let subject = "$verb ${pair.op.path} parameter '${pair.param.name}' (${pair.param.location}) property '${req.name}' is now required"
+            findings.push(Finding {
+                rule: "parameter-property-required-added",
+                severity: .Error,
+                path: pair.op.path.clone(),
+                old_path: pair.op.old_path.clone(),
+                method: pair.op.method.clone(),
+                response_code: "",
+                field: req.name.clone(),
+                pointer: req.owner.clone(),
+                old_pointer: pair.old_ptr.clone(),
+                subject,
+                message: "Property '${req.name}' of parameter '${pair.param.name}' (${pair.param.location}) on $verb ${pair.op.path} is required now but optional (or absent) before; clients that do not serialize it can get a validation error. Run `bloodoas fix` to make it optional again.",
+            })
+        }
+    }
+}
+
+priv fn check_parameter_property_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    let pairs = collect_param_schema_pairs(old, new, ops)
+    for pair in pairs {
+        if pair.param.location == "path" { continue }
+        let old_props = effective_properties(old, pair.old_ptr)
+        let new_props = effective_properties(new, pair.new_ptr)
+        if old_props.len() == 0 || new_props.len() == 0 { continue }
+        for pe in old_props {
+            if prop_has(new_props, pe.name) { continue }
+            let verb = method_upper(pair.op.method)
+            let subject = "$verb ${pair.op.path} parameter '${pair.param.name}' (${pair.param.location}) property '${pe.name}' removed"
+            findings.push(Finding {
+                rule: "parameter-property-removed",
+                severity: .Error,
+                path: pair.op.path.clone(),
+                old_path: pair.op.old_path.clone(),
+                method: pair.op.method.clone(),
+                response_code: "",
+                field: pe.name.clone(),
+                pointer: pair.new_ptr.clone(),
+                old_pointer: pair.old_ptr.clone(),
+                subject,
+                message: "Property '${pe.name}' of parameter '${pair.param.name}' (${pair.param.location}) of $verb ${pair.op.path} was removed; clients that still serialize it may be rejected or lose data. Run `bloodoas fix` to restore it.",
+            })
+        }
+    }
+}
+
+priv fn check_parameter_property_type_changed(
+    old: Value,
+    new: Value,
+    ops: Vec<OpRef>,
+    mut findings: Vec<Finding>,
+) {
+    let pairs = collect_param_schema_pairs(old, new, ops)
+    for pair in pairs {
+        let old_props = effective_properties(old, pair.old_ptr)
+        let new_props = effective_properties(new, pair.new_ptr)
+        if old_props.len() == 0 || new_props.len() == 0 { continue }
+        for pe in old_props {
+            let found = find_prop(new_props, pe.name)
+            if found is .Some(np) {
+                let old_node = pointer_view(old, pe.pointer) ?? .Null
+                let new_node = pointer_view(new, np.pointer) ?? .Null
+                let old_label = non_null_type_label(old_node)
+                let new_label = non_null_type_label(new_node)
+                if old_label.len() == 0 || new_label.len() == 0 || old_label == new_label { continue }
+                let verb = method_upper(pair.op.method)
+                let subject = "$verb ${pair.op.path} parameter '${pair.param.name}' (${pair.param.location}) property '${pe.name}' type changed ($old_label -> $new_label)"
+                findings.push(Finding {
+                    rule: "parameter-property-type-changed",
+                    severity: .Error,
+                    path: pair.op.path.clone(),
+                    old_path: pair.op.old_path.clone(),
+                    method: pair.op.method.clone(),
+                    response_code: "",
+                    field: pe.name.clone(),
+                    pointer: np.pointer.clone(),
+                    old_pointer: pe.pointer.clone(),
+                    subject,
+                    message: "Property '${pe.name}' of parameter '${pair.param.name}' (${pair.param.location}) of $verb ${pair.op.path} changed type from $old_label to $new_label; clients that serialize the old type break. Run `bloodoas fix` to restore it.",
+                })
+            }
+        }
+    }
+}
+
+priv fn check_parameter_property_enum_values_removed(
+    old: Value,
+    new: Value,
+    ops: Vec<OpRef>,
+    mut findings: Vec<Finding>,
+) {
+    let pairs = collect_param_schema_pairs(old, new, ops)
+    for pair in pairs {
+        let old_props = effective_properties(old, pair.old_ptr)
+        let new_props = effective_properties(new, pair.new_ptr)
+        if old_props.len() == 0 || new_props.len() == 0 { continue }
+        for pe in old_props {
+            let found = find_prop(new_props, pe.name)
+            if found is .Some(np) {
+                let old_node = pointer_view(old, pe.pointer) ?? .Null
+                let new_node = pointer_view(new, np.pointer) ?? .Null
+                let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
+                let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
+                if old_enum.len() == 0 || new_enum.len() == 0 { continue }
+                let missing: Vec<Value> = []
+                for v in old_enum {
+                    if !enum_has(new_enum, v) { missing.push(v.clone()) }
+                }
+                if missing.len() == 0 { continue }
+                let missing_labels: Vec<str> = []
+                for m in missing {
+                    missing_labels.push(enum_label(m))
+                }
+                let missing_text = std.text.join(missing_labels, ", ")
+                let verb = method_upper(pair.op.method)
+                let subject = "$verb ${pair.op.path} parameter '${pair.param.name}' (${pair.param.location}) property '${pe.name}' enum removed values: $missing_text"
+                findings.push(Finding {
+                    rule: "parameter-property-enum-values-removed",
+                    severity: .Error,
+                    path: pair.op.path.clone(),
+                    old_path: pair.op.old_path.clone(),
+                    method: pair.op.method.clone(),
+                    response_code: "",
+                    field: pe.name.clone(),
+                    pointer: np.pointer.clone(),
+                    old_pointer: pe.pointer.clone(),
+                    subject,
+                    message: "Property '${pe.name}' of parameter '${pair.param.name}' (${pair.param.location}) of $verb ${pair.op.path} no longer allows: $missing_text; clients that send those values get a validation error. Run `bloodoas fix` to restore them.",
+                })
+            }
+        }
+    }
+}
+
+priv fn check_parameter_property_nullable_changed(
+    old: Value,
+    new: Value,
+    ops: Vec<OpRef>,
+    mut findings: Vec<Finding>,
+) {
+    let pairs = collect_param_schema_pairs(old, new, ops)
+    for pair in pairs {
+        let old_props = effective_properties(old, pair.old_ptr)
+        let new_props = effective_properties(new, pair.new_ptr)
+        if old_props.len() == 0 || new_props.len() == 0 { continue }
+        for pe in old_props {
+            let found = find_prop(new_props, pe.name)
+            if found is .Some(np) {
+                let old_node = pointer_view(old, pe.pointer) ?? .Null
+                let new_node = pointer_view(new, np.pointer) ?? .Null
+                if allows_null(old_node) && !allows_null(new_node) {
+                    let verb = method_upper(pair.op.method)
+                    let subject = "$verb ${pair.op.path} parameter '${pair.param.name}' (${pair.param.location}) property '${pe.name}' is no longer nullable"
+                    findings.push(Finding {
+                        rule: "parameter-property-nullable-changed",
+                        severity: .Error,
+                        path: pair.op.path.clone(),
+                        old_path: pair.op.old_path.clone(),
+                        method: pair.op.method.clone(),
+                        response_code: "",
+                        field: pe.name.clone(),
+                        pointer: np.pointer.clone(),
+                        old_pointer: pe.pointer.clone(),
+                        subject,
+                        message: "Property '${pe.name}' of parameter '${pair.param.name}' (${pair.param.location}) of $verb ${pair.op.path} allowed null before but no longer does; clients that send null will break. Run `bloodoas fix` to allow null again.",
+                    })
+                }
+            }
+        }
+    }
 }

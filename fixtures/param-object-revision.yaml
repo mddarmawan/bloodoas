@@ -1,0 +1,42 @@
+openapi: 3.0.3
+info:
+  title: Parameter objects
+  version: 1.1.0
+paths:
+  /search:
+    get:
+      summary: Search
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status:
+                type: string
+                enum: [open]
+              limit:
+                type: string
+        - name: X-Filter
+          in: header
+          schema:
+            type: object
+            properties:
+              mode:
+                type: string
+                enum: [fast]
+              region:
+                type: integer
+        - name: prefs
+          in: cookie
+          schema:
+            type: object
+            properties:
+              theme:
+                type: string
+              cursor:
+                type: string
+      responses:
+        '200':
+          description: Results
