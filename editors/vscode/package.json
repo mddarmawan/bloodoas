@@ -1,0 +1,104 @@
+{
+  "name": "bloodoas-vscode",
+  "displayName": "BloodOAS",
+  "description": "Catch breaking OpenAPI changes in VS Code with BloodOAS diagnostics compared against a git base ref.",
+  "version": "0.18.0",
+  "publisher": "mddarmawan",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "openapi",
+    "swagger",
+    "breaking-changes",
+    "bloodoas",
+    "yaml",
+    "json"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:yaml",
+    "onLanguage:json",
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "bloodoas.check",
+        "category": "BloodOAS",
+        "title": "Check Current File"
+      },
+      {
+        "command": "bloodoas.fix",
+        "category": "BloodOAS",
+        "title": "Fix Against Base Ref"
+      },
+      {
+        "command": "bloodoas.clearDiagnostics",
+        "category": "BloodOAS",
+        "title": "Clear Diagnostics"
+      }
+    ],
+    "configuration": {
+      "title": "BloodOAS",
+      "properties": {
+        "bloodoas.path": {
+          "type": "string",
+          "default": "bloodoas",
+          "description": "Path to the BloodOAS executable. A bare name is looked up on PATH; relative paths are resolved from the git repository root."
+        },
+        "bloodoas.failOn": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warn",
+            "never"
+          ],
+          "default": "error",
+          "description": "Value passed to `bloodoas check --fail-on`. Findings are reported as diagnostics either way; this only controls the CLI exit code and the report's `ok` field."
+        },
+        "bloodoas.baseRef": {
+          "type": "string",
+          "default": "HEAD",
+          "description": "Git ref to compare the current file against, for example HEAD, origin/main or a tag."
+        }
+      }
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "bloodoas.check",
+          "when": "editorLangId == yaml || editorLangId == json || resourceExtname == .yaml || resourceExtname == .yml || resourceExtname == .json",
+          "group": "navigation"
+        },
+        {
+          "command": "bloodoas.fix",
+          "when": "editorLangId == yaml || editorLangId == json || resourceExtname == .yaml || resourceExtname == .yml || resourceExtname == .json",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check extension.js && node --check lib/core.js && node --check lib/runner.js && node --check test/core.test.js && node --check test/runner.test.js && node --check test/integration.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mddarmawan/bloodoas.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://github.com/mddarmawan/bloodoas",
+  "bugs": {
+    "url": "https://github.com/mddarmawan/bloodoas/issues"
+  },
+  "author": "Dandi Darmawan"
+}
