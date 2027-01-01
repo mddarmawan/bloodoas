@@ -267,3 +267,90 @@ pub fn bundle_document(
     }
     map_set(root_rewritten, "x-bloodoas-bundle", .Map { entries: bundle_entries })
 }
+
+priv fn rebase_ref(old: Value, new_root: Value, ref_text: str) -> str {
+    if !ref_text.starts_with("#/") { return ref_text.clone() }
+    let ptr: str = ref_text[1..].clone()
+    if pointer_get(new_root, ptr) is .Some(_) { return ref_text.clone() }
+    let old_target = pointer_get(old, ptr) ?? .Null
+    let candidates: Vec<str> = []
+    let prefix = "/x-bloodoas-bundle/"
+    let rest = ""
+    if ptr.starts_with(prefix) {
+        let tail: str = ptr[prefix.len()..].clone()
+        let bs = std.bytes.of_str(tail)
+        for i in 0..bs.len() {
+            if bs[i] == '/' {
+                rest = tail[i..].clone()
+                candidates.push(rest.clone())
+                break
+            }
+        }
+    }
+    let search_ptr = if rest.len() > 0 { rest.clone() } else { ptr.clone() }
+    match map_lookup(new_root, "x-bloodoas-bundle") {
+        .Some(bundle) => {
+            if bundle is .Map { entries } {
+                for e in entries {
+                    candidates.push("/x-bloodoas-bundle/${e.key}${search_ptr}")
+                }
+            }
+        },
+        .None => {},
+    }
+    let first = ""
+    let exact = ""
+    for candidate in candidates {
+        match pointer_get(new_root, candidate) {
+            .Some(node) => {
+                if first.len() == 0 { first = candidate.clone() }
+                if exact.len() == 0 && node == old_target { exact = candidate.clone() }
+            },
+            .None => {},
+        }
+    }
+    if exact.len() > 0 { return "#${exact}" }
+    if first.len() > 0 { return "#${first}" }
+    ref_text.clone()
+}
+
+priv fn rebase_value(old: Value, new_root: Value, v: Value) -> Value {
+    if v is .Map { entries } {
+        let ref_rewritten: Option<str> = .None
+        let ref_opt = map_get(v, "$$ref")
+        if ref_opt is .Some(rv) {
+            if rv is .Str { s } {
+                ref_rewritten = .Some(rebase_ref(old, new_root, s))
+            }
+        }
+        let out_entries: Vec<Entry> = []
+        for e in entries {
+            if e.key == "$$ref" {
+                match ref_rewritten {
+                    .Some(new_ref) => out_entries.push(Entry { key: "$$ref", value: .Str { s: new_ref.clone() } }),
+                    .None => out_entries.push(Entry { key: e.key.clone(), value: e.value.clone() }),
+                }
+            } else {
+                out_entries.push(Entry {
+                    key: e.key.clone(),
+                    value: rebase_value(old, new_root, e.value),
+                })
+            }
+        }
+        return .Map { entries: out_entries }
+    }
+    if v is .Seq { items } {
+        let out: Vec<Value> = []
+        for it in items {
+            out.push(rebase_value(old, new_root, it))
+        }
+        return .Seq { items: out }
+    }
+    v.clone()
+}
+
+/// Rewrite local `$ref`s in `doc` that no longer resolve but were copied from `old`, so restoring
+/// nodes from a bundled spec into an inline spec (or the reverse) keeps valid pointers.
+pub fn repair_imported_refs(old: Value, doc: Value) -> Value {
+    rebase_value(old, doc, doc)
+}

@@ -617,7 +617,8 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
             })
         }
     }
-    FixResult { fixed, applied }
+    let repaired = repair_imported_refs(old, fixed)
+    FixResult { fixed: repaired, applied }
 }
 
 priv fn restore_operation(old: Value, move cur: Value, path: str, method: str) -> Value {

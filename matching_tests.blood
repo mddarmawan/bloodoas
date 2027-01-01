@@ -1,0 +1,334 @@
+namespace bloodoas
+
+priv fn semantic_pointer(ptr: str) -> str {
+    let prefix = "/x-bloodoas-bundle/"
+    if !ptr.starts_with(prefix) { return ptr.clone() }
+    let tail: str = ptr[prefix.len()..].clone()
+    let bs = std.bytes.of_str(tail)
+    for i in 0..bs.len() {
+        if bs[i] == '/' {
+            return tail[i..].clone()
+        }
+    }
+    ptr.clone()
+}
+
+priv fn assert_same_findings(a: Vec<Finding>, b: Vec<Finding>) {
+    assert a.len() == b.len()
+    for i in 0..a.len() {
+        let x = a[i].clone()
+        let y = b[i].clone()
+        assert x.rule == y.rule
+        assert x.severity == y.severity
+        assert x.path == y.path
+        assert x.old_path == y.old_path
+        assert x.method == y.method
+        assert x.response_code == y.response_code
+        assert x.field == y.field
+        assert x.subject == y.subject
+        assert semantic_pointer(x.pointer) == semantic_pointer(y.pointer)
+        assert semantic_pointer(x.old_pointer) == semantic_pointer(y.old_pointer)
+    }
+}
+
+priv fn assert_same_fixes(a: Vec<FixRecord>, b: Vec<FixRecord>) {
+    assert a.len() == b.len()
+    for i in 0..a.len() {
+        let x = a[i].clone()
+        let y = b[i].clone()
+        assert x.rule == y.rule
+        assert x.subject == y.subject
+        assert x.action == y.action
+    }
+}
+
+priv fn without_pet_201(spec: Value) -> Value {
+    let paths = map_get(spec, "paths") ?? .Null
+    let pets = map_get(paths, "/pets") ?? .Null
+    let post = map_get(pets, "post") ?? .Null
+    let responses = map_get(post, "responses") ?? .Null
+    let responses2 = map_remove(responses, "201")
+    let post2 = map_set(post, "responses", responses2)
+    let pets2 = map_set(pets, "post", post2)
+    let paths2 = map_set(paths, "/pets", pets2)
+    map_set(spec, "paths", paths2)
+}
+
+priv fn parse_text(text: str) -> Value fails { std.Malformed } {
+    parse_document(text) catch {
+        _ => fail std.Malformed { at: 0 }
+    }
+}
+
+test "bundled and inline specs produce equivalent findings" {
+    provide { std.sys.Host } {
+        let base_bundle = load_spec("fixtures/multi/base/openapi.yaml")?
+        let rev_bundle = load_spec("fixtures/multi/revision/openapi.yaml")?
+        let base_inline = parse_document(std.sys.Fs.read_text("fixtures/multi/base-inline.yaml")?)?
+        let rev_inline = parse_document(std.sys.Fs.read_text("fixtures/multi/revision-inline.yaml")?)?
+
+        let bundled = check_specs(base_bundle, rev_bundle)
+        assert bundled.len() == 5
+        assert_same_findings(bundled, check_specs(base_inline, rev_inline))
+        assert_same_findings(bundled, check_specs(base_bundle, rev_inline))
+        assert_same_findings(bundled, check_specs(base_inline, rev_bundle))
+    }
+}
+
+test "fix results match for bundled and inline specs in both directions" {
+    provide { std.sys.Host } {
+        let base_bundle = load_spec("fixtures/multi/base/openapi.yaml")?
+        let rev_bundle = load_spec("fixtures/multi/revision/openapi.yaml")?
+        let base_inline = parse_document(std.sys.Fs.read_text("fixtures/multi/base-inline.yaml")?)?
+        let rev_inline = parse_document(std.sys.Fs.read_text("fixtures/multi/revision-inline.yaml")?)?
+
+        let bundled = fix_specs(base_bundle, rev_bundle)
+        let inline = fix_specs(base_inline, rev_inline)
+        let bundled_old_inline_new = fix_specs(base_bundle, rev_inline)
+        let inline_old_bundled_new = fix_specs(base_inline, rev_bundle)
+
+        assert bundled.applied.len() == 5
+        assert_same_fixes(bundled.applied, inline.applied)
+        assert_same_fixes(bundled.applied, bundled_old_inline_new.applied)
+        assert_same_fixes(bundled.applied, inline_old_bundled_new.applied)
+
+        assert check_specs(base_bundle, bundled.fixed).len() == 0
+        assert check_specs(base_inline, inline.fixed).len() == 0
+        assert check_specs(base_bundle, bundled_old_inline_new.fixed).len() == 0
+        assert check_specs(base_inline, inline_old_bundled_new.fixed).len() == 0
+
+        assert check_specs(inline.fixed, bundled_old_inline_new.fixed).len() == 0
+        assert check_specs(bundled.fixed, inline_old_bundled_new.fixed).len() == 0
+    }
+}
+
+test "fix restores refs from bundled base into inline revision and back" {
+    provide { std.sys.Host } {
+        let base_bundle = load_spec("fixtures/multi/base/openapi.yaml")?
+        let rev_bundle = without_pet_201(load_spec("fixtures/multi/base/openapi.yaml")?)
+        let base_inline = parse_document(std.sys.Fs.read_text("fixtures/multi/base-inline.yaml")?)?
+        let rev_inline = without_pet_201(parse_document(std.sys.Fs.read_text("fixtures/multi/base-inline.yaml")?)?)
+
+        let bundled_to_inline = fix_specs(base_bundle, rev_inline)
+        assert bundled_to_inline.applied.len() == 1
+        assert bundled_to_inline.applied[0].rule == "response-removed"
+        assert check_specs(base_bundle, bundled_to_inline.fixed).len() == 0
+        let restored_inline = pointer_get(bundled_to_inline.fixed, "/paths/~1pets/post/responses/201/content/application~1json/schema/$$ref")
+        assert restored_inline == .Some(.Str { s: "#/components/schemas/Pet" })
+        assert check_specs(base_inline, bundled_to_inline.fixed).len() == 0
+
+        let inline_to_bundled = fix_specs(base_inline, rev_bundle)
+        assert inline_to_bundled.applied.len() == 1
+        assert inline_to_bundled.applied[0].rule == "response-removed"
+        assert check_specs(base_inline, inline_to_bundled.fixed).len() == 0
+        let restored_bundled = pointer_get(inline_to_bundled.fixed, "/paths/~1pets/post/responses/201/content/application~1json/schema/$$ref")
+        assert restored_bundled == .Some(.Str { s: "#/x-bloodoas-bundle/f1/components/schemas/Pet" })
+        assert check_specs(base_bundle, inline_to_bundled.fixed).len() == 0
+    }
+}
+
+test "repair_imported_refs rebases stale bundle pointers" {
+    let old = parse_document(std.text.join([
+        "x-bloodoas-bundle:",
+        "  f1:",
+        "    components:",
+        "      schemas:",
+        "        Pet: { type: object }",
+    ], "\n"))?
+    let bundled = parse_document(std.text.join([
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                $$ref: '#/x-bloodoas-bundle/f1/components/schemas/Pet'",
+        "x-bloodoas-bundle:",
+        "  f2:",
+        "    components:",
+        "      schemas:",
+        "        Pet: { type: object }",
+    ], "\n"))?
+    let rebased = repair_imported_refs(old, bundled)
+    let ref_ptr = "/paths/~1pets/get/responses/200/content/application~1json/schema/$$ref"
+    assert pointer_get(rebased, ref_ptr) == .Some(.Str { s: "#/x-bloodoas-bundle/f2/components/schemas/Pet" })
+
+    let inline = parse_document(std.text.join([
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                $$ref: '#/x-bloodoas-bundle/f1/components/schemas/Pet'",
+        "components:",
+        "  schemas:",
+        "    Pet: { type: object }",
+    ], "\n"))?
+    let rebased_inline = repair_imported_refs(old, inline)
+    assert pointer_get(rebased_inline, ref_ptr) == .Some(.Str { s: "#/components/schemas/Pet" })
+}
+
+test "common operations pair exact paths before normalized templates" {
+    let old = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{id}:",
+        "    get: { responses: { '200': { description: ok } } }",
+    ], "\n"))?
+    let new = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{petId}:",
+        "    get: { responses: { '200': { description: ok } } }",
+        "  /pets/{id}:",
+        "    get: { responses: { '200': { description: ok } } }",
+    ], "\n"))?
+    let ops = common_operations(old, new)
+    assert ops.len() == 1
+    assert ops[0].old_path == "/pets/{id}"
+    assert ops[0].path == "/pets/{id}"
+    assert check_specs(old, new).len() == 0
+}
+
+test "common operations pair a unique normalized rename across multiple methods" {
+    let old = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{id}:",
+        "    get: { responses: { '200': { description: ok } } }",
+        "    delete: { responses: { '204': { description: gone } } }",
+    ], "\n"))?
+    let new = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{petId}:",
+        "    get: { responses: { '200': { description: ok } } }",
+        "    delete: { responses: { '204': { description: gone } } }",
+    ], "\n"))?
+    let ops = common_operations(old, new)
+    assert ops.len() == 2
+    assert ops[0].path == "/pets/{petId}"
+    assert ops[0].old_path == "/pets/{id}"
+    assert ops[0].method == "get"
+    assert ops[1].path == "/pets/{petId}"
+    assert ops[1].old_path == "/pets/{id}"
+    assert ops[1].method == "delete"
+    assert check_specs(old, new).len() == 0
+}
+
+test "ambiguous normalized collisions are skipped instead of mispaired" {
+    let old = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{id}:",
+        "    get: { responses: { '200': { description: ok } } }",
+    ], "\n"))?
+    let new = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{petId}:",
+        "    get: { responses: { '200': { description: ok } } }",
+        "  /pets/{uuid}:",
+        "    get: { responses: { '200': { description: ok } } }",
+    ], "\n"))?
+    assert common_operations(old, new).len() == 0
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "operation-removed"
+    assert findings[0].path == "/pets/{id}"
+    assert findings[0].subject == "GET /pets/{id}"
+}
+
+test "exact match survives a same-shape collision in the revision" {
+    let old = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{id}:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+        "        '404': { description: missing }",
+        "  /pets/{uuid}:",
+        "    post: { responses: { '201': { description: ok } } }",
+    ], "\n"))?
+    let new = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{petId}:",
+        "    get: { responses: { '200': { description: ok } } }",
+        "    post: { responses: { '201': { description: ok } } }",
+        "  /pets/{id}:",
+        "    get: { responses: { '200': { description: ok } } }",
+    ], "\n"))?
+    let ops = common_operations(old, new)
+    assert ops.len() == 2
+    assert ops[0].path == "/pets/{id}"
+    assert ops[0].old_path == "/pets/{id}"
+    assert ops[0].method == "get"
+    assert ops[1].path == "/pets/{petId}"
+    assert ops[1].old_path == "/pets/{uuid}"
+    assert ops[1].method == "post"
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "response-removed"
+    assert findings[0].path == "/pets/{id}"
+    assert findings[0].old_path == "/pets/{id}"
+    assert findings[0].subject == "GET /pets/{id} response 404"
+}
+
+test "multiple old paths sharing one shape are left unpaired" {
+    let old = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{id}:",
+        "    get: { responses: { '200': { description: ok } } }",
+        "  /pets/{petId}:",
+        "    delete: { responses: { '204': { description: ok } } }",
+    ], "\n"))?
+    let new = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{x}:",
+        "    get: { responses: { '200': { description: ok } } }",
+    ], "\n"))?
+    assert common_operations(old, new).len() == 0
+    let findings = check_specs(old, new)
+    assert findings.len() == 2
+    assert findings[0].rule == "operation-removed"
+    assert findings[0].subject == "GET /pets/{id}"
+    assert findings[1].rule == "operation-removed"
+    assert findings[1].subject == "DELETE /pets/{petId}"
+}
+
+test "multiple operations on a uniquely renamed path stay paired" {
+    let old = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{id}:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+        "        '404': { description: missing }",
+        "    put:",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    let new = parse_text(std.text.join([
+        "paths:",
+        "  /pets/{petId}:",
+        "    get:",
+        "      responses:",
+        "        '200': { description: ok }",
+        "    put:",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    let ops = common_operations(old, new)
+    assert ops.len() == 2
+    assert ops[0].path == "/pets/{petId}"
+    assert ops[0].method == "get"
+    assert ops[1].path == "/pets/{petId}"
+    assert ops[1].method == "put"
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "response-removed"
+    assert findings[0].path == "/pets/{petId}"
+    assert findings[0].old_path == "/pets/{id}"
+    assert findings[0].subject == "GET /pets/{petId} response 404"
+}

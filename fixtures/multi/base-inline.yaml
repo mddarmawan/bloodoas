@@ -1,0 +1,44 @@
+openapi: 3.0.3
+info:
+  title: Multi
+  version: 1.0.0
+paths:
+  /pets:
+    post:
+      summary: Create a pet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPet'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+components:
+  schemas:
+    NewPet:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [available, sold]
+    Pet:
+      allOf:
+        - $ref: '#/components/schemas/NewPet'
+        - $ref: '#/components/schemas/PetExtra'
+    PetExtra:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+        note:
+          type: string

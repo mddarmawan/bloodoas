@@ -45,8 +45,9 @@ pub fn normalize_path(path: str) -> str {
     out.to_str() ?? ""
 }
 
-/// Operations present in both specs. Paths match exactly first, then by normalized template, so
-/// renaming a path parameter keeps the operation paired. Path normalization and lookup tables are
+/// Operations present in both specs. Paths match exactly first across all candidates, then by
+/// normalized template only when exactly one unmatched old path and one unmatched new path share
+/// that shape; ambiguous collisions are left unpaired. Path normalization and lookup tables are
 /// built once per call.
 pub fn common_operations(old: Value, new: Value) -> Vec<OpRef> {
     let out: Vec<OpRef> = []
@@ -65,20 +66,69 @@ pub fn common_operations(old: Value, new: Value) -> Vec<OpRef> {
         },
         .None => {},
     }
+    let old_paths_list: Vec<str> = []
+    let old_norms_list: Vec<str> = []
     match map_lookup(old, "paths") {
         .Some(old_paths) => {
             if old_paths is .Map { entries } {
                 for pe in entries {
                     if !pe.key.starts_with("/") { continue }
-                    if pe.value is .Map { entries } {
-                        let old_norm = normalize_path(pe.key)
-                        let matched = find_new_path(new_paths_list, new_norms_list, pe.key, old_norm)
-                        if matched is .Some(new_path) {
-                            for op in entries {
-                                if !is_http_method(op.key) { continue }
-                                if operation_in(new, new_path, op.key) {
-                                    out.push(OpRef { path: new_path.clone(), old_path: pe.key.clone(), method: op.key.clone() })
-                                }
+                    if pe.value is .Map { .. } {
+                        old_paths_list.push(pe.key.clone())
+                        old_norms_list.push(normalize_path(pe.key))
+                    }
+                }
+            }
+        },
+        .None => {},
+    }
+    let matched: Vec<str> = []
+    let new_used: Vec<bool> = []
+    for _ in 0..old_paths_list.len() { matched.push("") }
+    for _ in 0..new_paths_list.len() { new_used.push(false) }
+    for i in 0..old_paths_list.len() {
+        for j in 0..new_paths_list.len() {
+            if !new_used[j] && new_paths_list[j] == old_paths_list[i] {
+                matched[i] = new_paths_list[j].clone()
+                new_used[j] = true
+                break
+            }
+        }
+    }
+    for i in 0..old_paths_list.len() {
+        if matched[i].len() > 0 { continue }
+        let norm = old_norms_list[i].clone()
+        let old_count: u64 = 0
+        for k in 0..old_paths_list.len() {
+            if matched[k].len() == 0 && old_norms_list[k] == norm { old_count += 1 }
+        }
+        if old_count != 1 { continue }
+        let new_count: u64 = 0
+        let new_idx: u64 = 0
+        for j in 0..new_paths_list.len() {
+            if !new_used[j] && new_norms_list[j] == norm {
+                new_count += 1
+                new_idx = j
+            }
+        }
+        if new_count != 1 { continue }
+        matched[i] = new_paths_list[new_idx].clone()
+        new_used[new_idx] = true
+    }
+    let old_idx: u64 = 0
+    match map_lookup(old, "paths") {
+        .Some(old_paths) => {
+            if old_paths is .Map { entries } {
+                for pe in entries {
+                    if !pe.key.starts_with("/") { continue }
+                    if pe.value is .Map { entries: old_ops } {
+                        let new_path = matched[old_idx].clone()
+                        old_idx += 1
+                        if new_path.len() == 0 { continue }
+                        for op in old_ops {
+                            if !is_http_method(op.key) { continue }
+                            if operation_in(new, new_path, op.key) {
+                                out.push(OpRef { path: new_path.clone(), old_path: pe.key.clone(), method: op.key.clone() })
                             }
                         }
                     }
@@ -88,16 +138,6 @@ pub fn common_operations(old: Value, new: Value) -> Vec<OpRef> {
         .None => {},
     }
     out
-}
-
-priv fn find_new_path(paths: Vec<str>, norms: Vec<str>, old_path: str, old_norm: str) -> Option<str> {
-    for i in 0..paths.len() {
-        if paths[i] == old_path { return .Some(paths[i].clone()) }
-    }
-    for i in 0..paths.len() {
-        if norms[i] == old_norm { return .Some(paths[i].clone()) }
-    }
-    .None
 }
 
 pub fn operation_in(spec: Value, path: str, method: str) -> bool {
