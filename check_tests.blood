@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 36
+    assert all.len() == 39
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -1441,7 +1441,7 @@ test "headers revision trips discriminator, header schema and required rules" {
         let old = parse_document(fixture("fixtures/headers-base.yaml")?)?
         let new = parse_document(fixture("fixtures/headers-revision.yaml")?)?
         let findings = check_specs(old, new)
-        assert findings.len() == 4
+        assert findings.len() == 5
 
         assert findings[0].rule == "discriminator-mapping-changed"
         assert findings[0].field == "dog"
@@ -1459,6 +1459,10 @@ test "headers revision trips discriminator, header schema and required rules" {
         assert findings[3].rule == "response-header-required-removed"
         assert findings[3].field == "X-Request-Id"
         assert findings[3].subject == "GET /metrics response 200 header 'X-Request-Id' is no longer required"
+
+        assert findings[4].rule == "response-header-enum-values-removed"
+        assert findings[4].field == "X-Cache"
+        assert findings[4].subject == "GET /metrics response 200 header 'X-Cache' enum removed values: miss"
     }
 }
 
@@ -1467,7 +1471,7 @@ test "fix repairs header and discriminator findings and re-checks green" {
         let old = parse_document(fixture("fixtures/headers-base.yaml")?)?
         let new = parse_document(fixture("fixtures/headers-revision.yaml")?)?
         let result = fix_specs(old, new)
-        assert result.applied.len() == 4
+        assert result.applied.len() == 5
         assert check_specs(old, result.fixed).len() == 0
         let text = yaml_emit(result.fixed)
         let reparsed = parse_document(text)?
@@ -1482,6 +1486,8 @@ test "fix repairs header and discriminator findings and re-checks green" {
         let mapping = pointer_get(reparsed, "/paths/~1metrics/get/responses/200/content/application~1json/schema/discriminator/mapping") ?? .Null
         assert map_has(mapping, "dog")
         assert map_has(mapping, "cat")
+        let cache = pointer_get(reparsed, "/paths/~1metrics/get/responses/200/headers/X-Cache/schema/enum") ?? .Null
+        assert enum_items(cache).len() == 2
     }
 }
 
@@ -1498,15 +1504,23 @@ test "oauth revision trips flow and scope rules" {
         let old = parse_document(fixture("fixtures/oauth-base.yaml")?)?
         let new = parse_document(fixture("fixtures/oauth-revision.yaml")?)?
         let findings = check_specs(old, new)
-        assert findings.len() == 2
+        assert findings.len() == 4
 
-        assert findings[0].rule == "security-scheme-scope-removed"
-        assert findings[0].field == "write"
-        assert findings[0].subject == "security scheme 'oauth' oauth2 flow 'clientCredentials' removed scope 'write'"
+        assert findings[0].rule == "security-scheme-endpoint-changed"
+        assert findings[0].field == "tokenUrl"
+        assert findings[0].subject == "security scheme 'oauth' oauth2 flow 'clientCredentials' tokenUrl changed (https://example.com/token -> https://example.com/oauth/token)"
 
-        assert findings[1].rule == "security-scheme-flow-removed"
-        assert findings[1].field == "implicit"
-        assert findings[1].subject == "security scheme 'oauth' oauth2 flow 'implicit' removed"
+        assert findings[1].rule == "security-scheme-endpoint-changed"
+        assert findings[1].field == "refreshUrl"
+        assert findings[1].subject == "security scheme 'oauth' oauth2 flow 'clientCredentials' refreshUrl removed"
+
+        assert findings[2].rule == "security-scheme-scope-removed"
+        assert findings[2].field == "write"
+        assert findings[2].subject == "security scheme 'oauth' oauth2 flow 'clientCredentials' removed scope 'write'"
+
+        assert findings[3].rule == "security-scheme-flow-removed"
+        assert findings[3].field == "implicit"
+        assert findings[3].subject == "security scheme 'oauth' oauth2 flow 'implicit' removed"
     }
 }
 
@@ -1515,7 +1529,7 @@ test "fix repairs oauth flow and scope findings and re-checks green" {
         let old = parse_document(fixture("fixtures/oauth-base.yaml")?)?
         let new = parse_document(fixture("fixtures/oauth-revision.yaml")?)?
         let result = fix_specs(old, new)
-        assert result.applied.len() == 2
+        assert result.applied.len() == 4
         assert check_specs(old, result.fixed).len() == 0
         let text = yaml_emit(result.fixed)
         let reparsed = parse_document(text)?
@@ -1526,6 +1540,10 @@ test "fix repairs oauth flow and scope findings and re-checks green" {
         let scopes = pointer_get(reparsed, "/components/securitySchemes/oauth/flows/clientCredentials/scopes") ?? .Null
         assert map_has(scopes, "write")
         assert map_has(scopes, "read")
+        let token_url = pointer_get(reparsed, "/components/securitySchemes/oauth/flows/clientCredentials/tokenUrl") ?? .Null
+        assert token_url == .Str { s: "https://example.com/token" }
+        let refresh_url = pointer_get(reparsed, "/components/securitySchemes/oauth/flows/clientCredentials/refreshUrl") ?? .Null
+        assert refresh_url == .Str { s: "https://example.com/refresh" }
     }
 }
 
@@ -1567,4 +1585,53 @@ test "removed response code covered by a status range is not breaking" {
     assert findings.len() == 1
     assert findings[0].rule == "response-removed"
     assert findings[0].response_code == "404"
+}
+
+test "scheme revision trips credentials and endpoint rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/scheme-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/scheme-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 3
+
+        assert findings[0].rule == "security-scheme-credentials-changed"
+        assert findings[0].field == "in"
+        assert findings[0].subject == "security scheme 'api_key' 'in' changed (header -> query)"
+
+        assert findings[1].rule == "security-scheme-credentials-changed"
+        assert findings[1].field == "name"
+        assert findings[1].subject == "security scheme 'api_key' 'name' changed (X-API-Key -> api_key)"
+
+        assert findings[2].rule == "security-scheme-endpoint-changed"
+        assert findings[2].field == "openIdConnectUrl"
+        assert findings[2].subject == "security scheme 'oidc' 'openIdConnectUrl' changed (https://example.com/.well-known/openid-configuration -> https://example.com/.well-known/openid-configuration-v2)"
+    }
+}
+
+test "fix repairs scheme credentials and endpoint findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/scheme-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/scheme-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 3
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let api_in = pointer_get(reparsed, "/components/securitySchemes/api_key/in") ?? .Null
+        assert api_in == .Str { s: "header" }
+        let api_name = pointer_get(reparsed, "/components/securitySchemes/api_key/name") ?? .Null
+        assert api_name == .Str { s: "X-API-Key" }
+        let oidc_url = pointer_get(reparsed, "/components/securitySchemes/oidc/openIdConnectUrl") ?? .Null
+        assert oidc_url == .Str { s: "https://example.com/.well-known/openid-configuration" }
+    }
+}
+
+test "identical scheme specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/scheme-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/scheme-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
 }

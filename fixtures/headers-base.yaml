@@ -21,6 +21,10 @@ paths:
               required: true
               schema:
                 type: string
+            X-Cache:
+              schema:
+                type: string
+                enum: [hit, miss]
           content:
             application/json:
               schema:

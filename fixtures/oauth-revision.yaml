@@ -16,6 +16,6 @@ components:
       type: oauth2
       flows:
         clientCredentials:
-          tokenUrl: https://example.com/token
+          tokenUrl: https://example.com/oauth/token
           scopes:
             read: Read items

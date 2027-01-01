@@ -591,6 +591,30 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 subject: f.subject.clone(),
                 action: "restored the oauth2 scope from the base spec",
             })
+        } else if f.rule == "security-scheme-credentials-changed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the security scheme field from the base spec",
+            })
+        } else if f.rule == "security-scheme-endpoint-changed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the security endpoint from the base spec",
+            })
+        } else if f.rule == "response-header-enum-values-removed" {
+            let next = fix_enum_values_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored removed header enum values from the base spec",
+            })
         }
     }
     FixResult { fixed, applied }
@@ -2840,8 +2864,22 @@ priv fn check_security_schemes(old: Value, new: Value, mut findings: Vec<Finding
                         message: "Security scheme '${e.key}' changed type from $old_type to $new_type; clients that authenticate with it will fail. Run `bloodoas fix` to restore the base definition.",
                     })
                 }
-                if old_type == "oauth2" && new_type == "oauth2" {
-                    check_oauth2_flow_changes(e.key, scheme_ptr, e.value, new_scheme, mut findings)
+                if old_type == new_type && old_type.len() > 0 {
+                    if old_type == "apiKey" {
+                        check_scheme_field_change(e.key, scheme_ptr, e.value, new_scheme, "in", mut findings)
+                        check_scheme_field_change(e.key, scheme_ptr, e.value, new_scheme, "name", mut findings)
+                    }
+                    if old_type == "http" {
+                        check_scheme_field_change(e.key, scheme_ptr, e.value, new_scheme, "scheme", mut findings)
+                    }
+                    if old_type == "oauth2" {
+                        check_oauth2_flow_changes(e.key, scheme_ptr, e.value, new_scheme, mut findings)
+                    }
+                    if old_type == "openIdConnect" {
+                        check_scheme_field_change(
+                            e.key, scheme_ptr, e.value, new_scheme, "openIdConnectUrl", mut findings
+                        )
+                    }
                 }
             }
         }
@@ -3044,6 +3082,10 @@ priv fn check_oauth2_flow_changes(
                 continue
             }
             let new_flow = new_flow_opt ?? .Null
+            let endpoints: Vec<str> = ["authorizationUrl", "tokenUrl", "refreshUrl"]
+            for ep in endpoints {
+                check_flow_endpoint(scheme_name, fl.key, flow_path, fl.value, new_flow, ep, mut findings)
+            }
             let old_scopes = map_get(fl.value, "scopes") ?? .Null
             let new_scopes = map_get(new_flow, "scopes") ?? .Null
             if old_scopes is .Map { entries: scopes } {
@@ -3148,6 +3190,37 @@ priv fn check_response_header_details(old: Value, new: Value, ops: Vec<OpRef>, m
                                 }
                             }
                         }
+                        if old_schema is .Map { .. } && new_schema is .Map { .. } {
+                            let old_enum = enum_items(map_get(old_schema, "enum") ?? .Null)
+                            let new_enum = enum_items(map_get(new_schema, "enum") ?? .Null)
+                            if old_enum.len() > 0 && new_enum.len() > 0 {
+                                let missing: Vec<Value> = []
+                                for v in old_enum {
+                                    if !enum_has(new_enum, v) { missing.push(v.clone()) }
+                                }
+                                if missing.len() > 0 {
+                                    let labels: Vec<str> = []
+                                    for m in missing {
+                                        labels.push(enum_label(m))
+                                    }
+                                    let missing_text = std.text.join(labels, ", ")
+                                    let subject = "$verb ${op.path} response ${re.key} header '${h.key}' enum removed values: $missing_text"
+                                    findings.push(Finding {
+                                        rule: "response-header-enum-values-removed",
+                                        severity: .Error,
+                                        path: op.path.clone(),
+                                        old_path: op.old_path.clone(),
+                                        method: op.method.clone(),
+                                        response_code: re.key.clone(),
+                                        field: h.key.clone(),
+                                        pointer: new_schema_ptr.clone(),
+                                        old_pointer: old_schema_ptr.clone(),
+                                        subject,
+                                        message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) no longer documents values: $missing_text; clients that handle those values can break. Run `bloodoas fix` to restore them.",
+                                    })
+                                }
+                            }
+                        }
                         if bool_field(old_h, "required") && !bool_field(new_h, "required") {
                             let subject = "$verb ${op.path} response ${re.key} header '${h.key}' is no longer required"
                             findings.push(Finding {
@@ -3177,4 +3250,89 @@ priv fn fix_response_header_required_removed(move cur: Value, pointer: str) -> V
     let node = opt ?? .Null
     let updated = map_set(node, "required", .Bool { b: true })
     pointer_set(cur, pointer, updated)
+}
+
+priv fn check_scheme_field_change(
+    scheme_name: str,
+    scheme_ptr: str,
+    old_scheme: Value,
+    new_scheme: Value,
+    key: str,
+    mut findings: Vec<Finding>,
+) {
+    let old_val = str_or_empty(map_get(old_scheme, key) ?? .Null)
+    if old_val.len() == 0 { return }
+    let new_val = str_or_empty(map_get(new_scheme, key) ?? .Null)
+    if old_val == new_val { return }
+    let is_endpoint = key == "openIdConnectUrl"
+    let rule = if is_endpoint {
+        "security-scheme-endpoint-changed"
+    } else {
+        "security-scheme-credentials-changed"
+    }
+    let path = "${scheme_ptr}/${key}"
+    let subject = if new_val.len() == 0 {
+        "security scheme '$scheme_name' '$key' removed"
+    } else {
+        "security scheme '$scheme_name' '$key' changed ($old_val -> $new_val)"
+    }
+    let message = if new_val.len() == 0 {
+        "Security scheme '$scheme_name' no longer defines $key; clients that authenticate with it will fail. Run `bloodoas fix` to restore it."
+    } else if is_endpoint {
+        "Security scheme '$scheme_name' changed $key from $old_val to $new_val; clients that discover endpoints from it will fail authentication. Run `bloodoas fix` to restore it."
+    } else {
+        "Security scheme '$scheme_name' changed $key from $old_val to $new_val; clients that place or format credentials from it will fail authentication. Run `bloodoas fix` to restore it."
+    }
+    findings.push(Finding {
+        rule,
+        severity: .Error,
+        path: "",
+        old_path: "",
+        method: "",
+        response_code: "",
+        field: key.clone(),
+        pointer: path.clone(),
+        old_pointer: path,
+        subject,
+        message,
+    })
+}
+
+priv fn check_flow_endpoint(
+    scheme_name: str,
+    flow_name: str,
+    flow_path: str,
+    old_flow: Value,
+    new_flow: Value,
+    key: str,
+    mut findings: Vec<Finding>,
+) {
+    let old_val = str_or_empty(map_get(old_flow, key) ?? .Null)
+    if old_val.len() == 0 { return }
+    let new_val = str_or_empty(map_get(new_flow, key) ?? .Null)
+    if old_val == new_val { return }
+    let endpoint_path = "${flow_path}/${key}"
+    let subject = if new_val.len() == 0 {
+        "security scheme '$scheme_name' oauth2 flow '$flow_name' $key removed"
+    } else {
+        "security scheme '$scheme_name' oauth2 flow '$flow_name' $key changed ($old_val -> $new_val)"
+    }
+    let message = if new_val.len() == 0 {
+        "OAuth2 flow '$flow_name' of security scheme '$scheme_name' no longer defines $key; clients that authenticate through that endpoint will fail. Run `bloodoas fix` to restore it."
+    } else {
+        "OAuth2 flow '$flow_name' of security scheme '$scheme_name' changed $key from $old_val to $new_val; clients pointing at the old endpoint will fail authentication. Run `bloodoas fix` to restore it."
+    }
+    findings.push(Finding {
+        rule: "security-scheme-endpoint-changed",
+        severity: .Error,
+        path: "",
+        old_path: "",
+        method: "",
+        response_code: "",
+        field: key.clone(),
+        pointer: endpoint_path.clone(),
+        old_pointer: endpoint_path,
+        subject,
+        message,
+    })
 }

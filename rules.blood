@@ -116,6 +116,9 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_discriminator_mapping_changed(),
         rule_security_scheme_flow_removed(),
         rule_security_scheme_scope_removed(),
+        rule_security_scheme_credentials_changed(),
+        rule_security_scheme_endpoint_changed(),
+        rule_response_header_enum_values_removed(),
     ]
 }
 
@@ -1032,5 +1035,74 @@ priv fn rule_security_scheme_scope_removed() -> RuleInfo {
         why: "Clients that request the removed scope fail authorization, and tokens carrying it are no longer documented.",
         fix: "`bloodoas fix` restores the removed scope entry from the base spec.",
         example: example_security_scheme_scope_removed(),
+    }
+}
+
+priv fn example_security_scheme_credentials_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  securitySchemes.api_key: { type: apiKey, in: header, name: X-API-Key }",
+        "revision:",
+        "  securitySchemes.api_key: { type: apiKey, in: query, name: api_key }",
+        "",
+        "result: security scheme 'api_key' 'in' changed (header -> query) (breaking).",
+    ], "\n")
+}
+
+priv fn example_security_scheme_endpoint_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  securitySchemes.oauth.flows.clientCredentials.tokenUrl: https://example.com/token",
+        "revision:",
+        "  securitySchemes.oauth.flows.clientCredentials.tokenUrl: https://example.com/oauth/token",
+        "",
+        "result: security scheme 'oauth' oauth2 flow 'clientCredentials' tokenUrl changed (breaking).",
+    ], "\n")
+}
+
+priv fn example_response_header_enum_values_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  response 200 header X-Cache: { schema: { type: string, enum: [hit, miss] } }",
+        "revision:",
+        "  response 200 header X-Cache: { schema: { type: string, enum: [hit] } }",
+        "",
+        "result: response 200 header 'X-Cache' enum removed values: miss (breaking).",
+    ], "\n")
+}
+
+priv fn rule_security_scheme_credentials_changed() -> RuleInfo {
+    RuleInfo {
+        id: "security-scheme-credentials-changed",
+        title: "Security scheme credentials changed",
+        severity: .Error,
+        what: "A referenced security scheme keeps its type but changes where or how credentials are sent: `in` or `name` for `apiKey`, or `scheme` for `http`.",
+        why: "Clients place credentials in the location and format described by the scheme. Changing the header name, query location or HTTP scheme makes every authenticated request fail.",
+        fix: "`bloodoas fix` restores the changed field from the base scheme definition.",
+        example: example_security_scheme_credentials_changed(),
+    }
+}
+
+priv fn rule_security_scheme_endpoint_changed() -> RuleInfo {
+    RuleInfo {
+        id: "security-scheme-endpoint-changed",
+        title: "Security endpoint changed",
+        severity: .Error,
+        what: "A referenced security scheme changes or removes an endpoint: an OAuth2 flow's `authorizationUrl`, `tokenUrl` or `refreshUrl`, or an OpenID Connect scheme's `openIdConnectUrl`.",
+        why: "Clients send users or tokens to the old endpoint. A changed or removed endpoint breaks login, token refresh and discovery.",
+        fix: "`bloodoas fix` restores the changed or removed endpoint from the base spec.",
+        example: example_security_scheme_endpoint_changed(),
+    }
+}
+
+priv fn rule_response_header_enum_values_removed() -> RuleInfo {
+    RuleInfo {
+        id: "response-header-enum-values-removed",
+        title: "Response header enum values removed",
+        severity: .Error,
+        what: "An enum on a response header schema no longer allows one or more values that the base spec documented.",
+        why: "Clients that switch on documented header values, such as cache status or rate limit tiers, lose cases they were built to handle.",
+        fix: "`bloodoas fix` adds the removed values back to the header schema's `enum` list, keeping values the revision added.",
+        example: example_response_header_enum_values_removed(),
     }
 }

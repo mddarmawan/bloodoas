@@ -1,0 +1,22 @@
+openapi: 3.0.3
+info:
+  title: Schemes
+  version: 1.0.0
+security:
+  - api_key: []
+  - oidc: []
+paths:
+  /items:
+    get:
+      responses:
+        '200':
+          description: ok
+components:
+  securitySchemes:
+    api_key:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://example.com/.well-known/openid-configuration

@@ -20,6 +20,10 @@ paths:
             X-Request-Id:
               schema:
                 type: string
+            X-Cache:
+              schema:
+                type: string
+                enum: [hit]
           content:
             application/json:
               schema:
