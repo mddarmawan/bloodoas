@@ -37,5 +37,7 @@ jobs:
           ./bloodoas check fixtures/rename-base.yaml /tmp/rename-fixed.yaml
           ./bloodoas fix fixtures/shipping-base.yaml fixtures/shipping-revision.yaml -o /tmp/shipping-fixed.yaml
           ./bloodoas check fixtures/shipping-base.yaml /tmp/shipping-fixed.yaml
+          ./bloodoas fix fixtures/multi/base/openapi.yaml fixtures/multi/revision/openapi.yaml -o /tmp/multi-fixed.yaml
+          ./bloodoas check fixtures/multi/base/openapi.yaml /tmp/multi-fixed.yaml
           ./bloodoas fix fixtures/base.yaml fixtures/revision.yaml -o /tmp/fixed.yaml
           ./bloodoas check fixtures/base.yaml /tmp/fixed.yaml
