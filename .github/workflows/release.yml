@@ -56,19 +56,22 @@ jobs:
   publish-npm:
     needs: publish
     runs-on: ubuntu-latest
+    # npm Trusted Publishing (OIDC): no NPM_TOKEN secret. Configure on npmjs.com:
+    # package Settings -> Trusted publishing -> GitHub Actions, user mddarmawan,
+    # repository bloodoas, workflow release.yml, with "Allow npm publish" enabled.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
-      - name: Publish npm package
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          package-manager-cache: false
+      - name: Show npm version
+        run: npm --version
+      - name: Publish npm package with trusted publishing
         run: |
-          if [ -z "${NODE_AUTH_TOKEN}" ]; then
-            echo "NPM_TOKEN secret is not set; skipping npm publish."
-            exit 0
-          fi
           cd npm
           npm publish --access public

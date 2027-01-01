@@ -320,6 +320,17 @@ The hook needs `bloodoas` on PATH (a release binary or `blood build -o ...`) and
 locally. Without the pre-commit framework, put the same command in `.git/hooks/pre-commit` and
 make the file executable.
 
+## Releasing
+
+Push a version tag and the release workflow builds the binaries, writes `SHA256SUMS.txt`, packs the npm tarball, publishes the GitHub release and publishes the npm package through [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers) (OIDC). No long-lived `NPM_TOKEN` secret is used.
+
+```sh
+git tag vX.Y.Z
+git push origin vX.Y.Z
+```
+
+One-time setup on npmjs.com: package Settings > Trusted publishing > GitHub Actions with user `mddarmawan`, repository `bloodoas`, workflow filename `release.yml` and "Allow npm publish" enabled under allowed actions. The first publish must succeed within 2 days of creating the configuration. Once trusted publishing works, restrict token access under Settings > Publishing access ("Require two-factor authentication and disallow tokens"). npm automatically attaches provenance attestations to publishes made this way.
+
 ## Build and develop
 
 Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.

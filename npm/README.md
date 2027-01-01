@@ -74,6 +74,10 @@ scripts/build-wasm.sh            # writes npm/dist/bloodoas.wasm
 cd npm && npm test
 ```
 
+## Publishing
+
+Releases are published from the main repository's `release.yml` workflow with npm Trusted Publishing (OIDC) and automatic provenance. No long-lived npm token is stored in the repository.
+
 ## License
 
 Apache-2.0.
