@@ -1,0 +1,59 @@
+namespace bloodoas
+
+priv fn remote_fixture_dir() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/specs")?
+    std.sys.Fs.write("/specs/common.yaml", std.bytes.of_str(std.text.join([
+        "components:",
+        "  schemas:",
+        "    Pet:",
+        "      type: object",
+        "      properties:",
+        "        tag:",
+        "          $$ref: 'https://example.invalid/common.yaml#/components/schemas/Tag'",
+    ], "\n")))?
+    std.sys.Fs.write("/specs/openapi.yaml", std.bytes.of_str(std.text.join([
+        "openapi: 3.0.3",
+        "info:",
+        "  title: Remote",
+        "  version: 1.0.0",
+        "paths: {}",
+        "components:",
+        "  schemas:",
+        "    Local:",
+        "      $$ref: './common.yaml#/components/schemas/Pet'",
+        "    RemoteHttp:",
+        "      $$ref: 'http://127.0.0.1:9/common.yaml#/components/schemas/Pet'",
+        "    RemoteHttps:",
+        "      $$ref: 'https://example.invalid/common.yaml#/components/schemas/Pet'",
+    ], "\n")))?
+}
+
+test "has_external_ref detects local, http and https refs" {
+    assert has_external_ref("components:\n  schemas:\n    Pet:\n      $$ref: 'https://example.invalid/common.yaml#/components/schemas/Pet'\n")
+    assert has_external_ref("components:\n  schemas:\n    Pet:\n      $$ref: 'http://127.0.0.1:9/common.yaml#/components/schemas/Pet'\n")
+    assert has_external_ref("components:\n  schemas:\n    Pet:\n      $$ref: './common.yaml#/components/schemas/Pet'\n")
+    assert !has_external_ref("components:\n  schemas:\n    Pet:\n      $$ref: '#/components/schemas/Other'\n")
+    assert !has_external_ref("openapi: 3.0.3\ninfo: { title: Inline, version: '1' }\npaths: {}\n")
+}
+
+test "bundling keeps remote refs untouched and bundles local files" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        remote_fixture_dir()?
+        let root = parse_document(std.sys.Fs.read_text("/specs/openapi.yaml")?)?
+        let bundled = bundle_document(root, "/specs", "", false)?
+        assert pointer_get(bundled, "/components/schemas/Local/$$ref") == .Some(.Str { s: "#/x-bloodoas-bundle/f1/components/schemas/Pet" })
+        assert pointer_get(bundled, "/components/schemas/RemoteHttp/$$ref") == .Some(.Str { s: "http://127.0.0.1:9/common.yaml#/components/schemas/Pet" })
+        assert pointer_get(bundled, "/components/schemas/RemoteHttps/$$ref") == .Some(.Str { s: "https://example.invalid/common.yaml#/components/schemas/Pet" })
+        assert pointer_get(bundled, "/x-bloodoas-bundle/f1/components/schemas/Pet/properties/tag/$$ref") == .Some(.Str { s: "https://example.invalid/common.yaml#/components/schemas/Tag" })
+    }
+}
+
+test "load_spec leaves remote refs unresolved without fetching them" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        remote_fixture_dir()?
+        let doc = load_spec("/specs/openapi.yaml")?
+        assert pointer_get(doc, "/components/schemas/RemoteHttp/$$ref") == .Some(.Str { s: "http://127.0.0.1:9/common.yaml#/components/schemas/Pet" })
+        assert pointer_get(doc, "/components/schemas/RemoteHttps/$$ref") == .Some(.Str { s: "https://example.invalid/common.yaml#/components/schemas/Pet" })
+        assert pointer_get(doc, "/components/schemas/Local/$$ref") == .Some(.Str { s: "#/x-bloodoas-bundle/f1/components/schemas/Pet" })
+    }
+}
