@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Rebuild BloodOAS, ensure oasdiff, fetch pinned specs, write docs/DIFFERENTIAL.md.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+export PATH="$HOME/.blood/bin:$PATH"
+exec python3 "$root/scripts/diff/run.py" "$@"
