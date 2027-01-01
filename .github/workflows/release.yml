@@ -19,19 +19,116 @@ jobs:
           - os: macos-latest
             target: macos-arm64
             asset: bloodoas-macos-arm64
+          - os: windows-latest
+            target: windows-x64
+            asset: bloodoas-windows-x64.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: Install Clang
         if: startsWith(matrix.os, 'ubuntu')
         run: sudo apt-get update && sudo apt-get install -y clang
-      - name: Install Blood 0.0.28
+      - name: Install Blood 0.0.28 (Unix)
+        if: runner.os != 'Windows'
         run: |
           curl -fsSL https://blood-lang.org/install.sh -o /tmp/blood-install.sh
           sh /tmp/blood-install.sh --version 0.0.28
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Locate MSVC and Windows SDK
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path -LiteralPath $vswhere)) {
+            throw "vswhere.exe not found at $vswhere"
+          }
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ([string]::IsNullOrWhiteSpace($vsPath)) {
+            throw "No Visual Studio installation with the x64 C++ tools was found."
+          }
+          Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
+          $beforePath = $env:PATH -split ';'
+          Enter-VsDevShell -VsInstallPath $vsPath -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+          $beforeSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          foreach ($p in $beforePath) { if ($p) { [void]$beforeSet.Add($p) } }
+          foreach ($p in ($env:PATH -split ';')) {
+            if ($p -and -not $beforeSet.Contains($p)) {
+              $p | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
+          foreach ($v in @("INCLUDE", "LIB", "LIBPATH", "WindowsSdkDir", "WindowsSDKVersion", "VCToolsInstallDir")) {
+            $val = [System.Environment]::GetEnvironmentVariable($v)
+            if (-not [string]::IsNullOrWhiteSpace($val)) {
+              "$v=$val" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            }
+          }
+      - name: Install LLVM 21.1.8 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          LLVM_VERSION: "21.1.8"
+          LLVM_WIN64_ARCHIVE: "clang+llvm-21.1.8-x86_64-pc-windows-msvc.tar.xz"
+          LLVM_WIN64_SHA256: "749d22f565fcd5718dbed06512572d0e5353b502c03fe1f7f17ee8b8aca21a47"
+        run: |
+          $llvmRoot = Join-Path $env:RUNNER_TEMP "llvm-$($env:LLVM_VERSION)"
+          New-Item -ItemType Directory -Force -Path $llvmRoot | Out-Null
+          $llvmBin = Join-Path $llvmRoot "bin"
+          $archive = Join-Path $env:RUNNER_TEMP $env:LLVM_WIN64_ARCHIVE
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$($env:LLVM_VERSION)/$($env:LLVM_WIN64_ARCHIVE)"
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-delay 5 -o $archive $url
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download LLVM $($env:LLVM_VERSION)" }
+          $actualSha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha -ne $env:LLVM_WIN64_SHA256.ToLowerInvariant()) {
+            throw "LLVM $($env:LLVM_VERSION) SHA-256 mismatch: expected $($env:LLVM_WIN64_SHA256), got $actualSha"
+          }
+          tar.exe -xf $archive --strip-components=1 -C $llvmRoot
+          if ($LASTEXITCODE -ne 0) { throw "Failed to extract LLVM $($env:LLVM_VERSION)" }
+          Remove-Item -LiteralPath $archive -Force
+          foreach ($tool in @("clang.exe", "lld-link.exe")) {
+            $full = Join-Path $llvmBin $tool
+            if (-not (Test-Path -LiteralPath $full)) {
+              throw "Missing required LLVM tool: $full"
+            }
+          }
+          $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "BLOOD_CC=$(Join-Path $llvmBin 'clang.exe')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Install Blood 0.0.28 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP "blood-install.ps1"
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o $installer "https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.ps1"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download the Blood 0.0.28 installer" }
+          $bloodRoot = Join-Path $env:RUNNER_TEMP "blood"
+          pwsh -NoProfile -ExecutionPolicy Bypass -File $installer -Version 0.0.28 -InstallRoot $bloodRoot -NoPathUpdate -SkipDoctor | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Blood installer failed ($LASTEXITCODE)" }
+          $bloodBin = Join-Path $bloodRoot "bin"
+          $bloodExe = Join-Path $bloodBin "blood.exe"
+          if (-not (Test-Path -LiteralPath $bloodExe)) {
+            throw "Blood installer did not create $bloodExe"
+          }
+          $bloodBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $bloodExe --version
+          if ($LASTEXITCODE -ne 0) { throw "blood --version failed ($LASTEXITCODE)" }
       - name: Build
+        if: runner.os != 'Windows'
         run: blood build --target ${{ matrix.target }} -o ${{ matrix.asset }}
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          BLOOD_CPU: generic
+        run: |
+          blood build --target ${{ matrix.target }} -o ${{ matrix.asset }}
+          if ($LASTEXITCODE -ne 0) { throw "blood build failed ($LASTEXITCODE)" }
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & ".\${{ matrix.asset }}" --version
+          if ($LASTEXITCODE -ne 0) { throw "bloodoas --version failed ($LASTEXITCODE)" }
+          & ".\${{ matrix.asset }}" check fixtures/base.yaml fixtures/base.yaml | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "bloodoas check smoke test failed ($LASTEXITCODE)" }
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}

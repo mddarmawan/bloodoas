@@ -49,27 +49,34 @@ runs:
         repo="${BLOODOAS_REPO:-mddarmawan/bloodoas}"
         os="$(uname -s)"
         arch="$(uname -m)"
+        exe="bloodoas"
         case "$os-$arch" in
           Linux-x86_64) asset="bloodoas-linux-x64" ;;
           Linux-aarch64) asset="bloodoas-linux-arm64" ;;
           Darwin-arm64) asset="bloodoas-macos-arm64" ;;
+          MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) asset="bloodoas-windows-x64.exe"; exe="bloodoas.exe" ;;
           *) echo "bloodoas: unsupported runner $os-$arch" >&2; exit 2 ;;
         esac
-        bin_dir="${RUNNER_TEMP:-/tmp}/bloodoas-bin"
+        runner_temp="${RUNNER_TEMP:-/tmp}"
+        if command -v cygpath >/dev/null 2>&1; then
+          runner_temp="$(cygpath -u "$runner_temp")"
+        fi
+        bin_dir="$runner_temp/bloodoas-bin"
         mkdir -p "$bin_dir"
-        curl -fsSL "https://github.com/${repo}/releases/download/${BLOODOAS_VERSION}/${asset}" -o "$bin_dir/bloodoas"
-        chmod +x "$bin_dir/bloodoas"
+        bin="$bin_dir/$exe"
+        curl -fsSL "https://github.com/${repo}/releases/download/${BLOODOAS_VERSION}/${asset}" -o "$bin"
+        if [ "$exe" = "bloodoas" ]; then chmod +x "$bin"; fi
         args=(check "$BLOODOAS_BASE" "$BLOODOAS_REVISION" --fail-on "$BLOODOAS_FAIL_ON")
         if [ -n "$BLOODOAS_CONFIG" ]; then args+=(--config "$BLOODOAS_CONFIG"); fi
         set +e
-        "$bin_dir/bloodoas" "${args[@]}"
+        "$bin" "${args[@]}"
         status=$?
         set -e
         # Markdown summary on the Actions run page and an optional pull request comment.
         # Specs never leave the runner.
         markdown=""
         if [ -n "${GITHUB_STEP_SUMMARY:-}" ] || [ "${BLOODOAS_COMMENT:-false}" = "true" ]; then
-          markdown="$("$bin_dir/bloodoas" "${args[@]}" --format markdown || true)"
+          markdown="$("$bin" "${args[@]}" --format markdown || true)"
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -n "$markdown" ]; then
             printf '%s\n' "$markdown" >> "$GITHUB_STEP_SUMMARY"
           fi
