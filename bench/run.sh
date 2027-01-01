@@ -6,7 +6,7 @@ cd "$root"
 mkdir -p bench/tools bench/corpus
 
 echo "Building bloodoas..." >&2
-blood build -o bench/tools/bloodoas >&2
+blood build --opt s -o bench/tools/bloodoas >&2
 
 echo "Fetching competitor binaries..." >&2
 bench/fetch_tools.sh

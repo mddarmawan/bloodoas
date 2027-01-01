@@ -82,16 +82,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git fetch --depth=1 origin ${{ github.base_ref }}
-      - uses: mddarmawan/bloodoas@v0.18.0
+      - uses: mddarmawan/bloodoas@v0.19.0
         with:
           base: origin/${{ github.base_ref }}:openapi.yaml
           revision: openapi.yaml
           version: "vX.Y.Z" # a release that includes bloodoas-windows-x64.exe
 ```
 
-The action default for `version` is `v0.18.0`, which was published before the Windows asset
-existed. Pass `version` with a release that includes `bloodoas-windows-x64.exe` until a newer
-release becomes the default.
+The action default for `version` is `v0.19.0`, which includes `bloodoas-windows-x64.exe`.
+Pass `version` explicitly if you need a different release.
 
 ## Build from source on Windows
 

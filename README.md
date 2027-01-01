@@ -73,9 +73,13 @@ findings in the Problems panel, with the rule id and message, approximate line l
 cd editors/vscode
 code --extensionDevelopmentPath="$PWD" /path/to/your/api-repo
 # or package and install
-npx @vscode/vsce package
+npm run package:vsix
 code --install-extension bloodoas-vscode-0.19.0.vsix
 ```
+
+The extension is tested and packaged by `.github/workflows/vscode-extension.yml`. Publishing to
+the Visual Studio Marketplace and Open VSX is separate from CLI releases and documented in
+[`editors/vscode/PUBLISHING.md`](editors/vscode/PUBLISHING.md).
 
 The extension needs the native `bloodoas` CLI (0.19.0 or compatible) and `git` on `PATH`. The npm
 WebAssembly CLI does not support git refs or policy/bless files. Settings: `bloodoas.path`
@@ -118,9 +122,10 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | **Policy file in your repo** | **`bloodoas.yaml`** | `.oasdiff.yaml` | `changes-rules.yaml` |
 | **License** | Apache-2.0 | Apache-2.0 | Apache-2.0 |
 
-The rule sets are not identical (23 focused rules here versus a much larger catalogue there); see
-the caveats in [docs/SPEED.md](docs/SPEED.md). After flagging a break, BloodOAS explains why
-clients break and writes the fixed spec for you.
+The rule sets are not identical (50 focused rules here versus a much larger catalogue there);
+see [`docs/RULE_COVERAGE.md`](docs/RULE_COVERAGE.md) for the full mapping and gap analysis
+against oasdiff 1.46.0's checks, and the caveats in [docs/SPEED.md](docs/SPEED.md). After flagging
+a break, BloodOAS explains why clients break and writes the fixed spec for you.
 
 ## Benchmark
 
@@ -167,6 +172,14 @@ writeOnly visibility, widened response header enums and media type schema remova
 deterministic path pairing, bundled/inline ref rebasing, Windows x64 release binaries and the
 VS Code extension. Rerun the benchmark on your own hardware before trusting a
 ratio.
+
+## Differential coverage
+
+[`docs/DIFFERENTIAL.md`](docs/DIFFERENTIAL.md) compares BloodOAS with oasdiff 1.46.0 on the
+checked-in fixtures and pinned public OpenAPI specs with deterministic revisions. It reports
+matched breaking changes, oasdiff-only coverage gaps, and classified BloodOAS-only findings.
+Reproduce it with `scripts/diff/run.sh`; raw JSON output is written under ignored
+`bench/diff-results/`.
 
 ## Try it in 30 seconds
 
@@ -407,12 +420,14 @@ bless:
   code scanning, write `--format sarif` to a `.sarif` file and upload it with GitHub's
   `upload-sarif` action; for inline PR annotations run `bloodoas check ... --format github`.
 
-- **Binary**: `blood build -o bloodoas` produces a self-contained executable (about 0.9 MB on
-  macOS arm64). Tagging `v*` runs the [release workflow](.github/workflows/release.yml), which
-  builds `bloodoas-linux-x64`, `bloodoas-linux-arm64` and `bloodoas-macos-arm64` and attaches them
+- **Binary**: `blood build -o bloodoas` produces a self-contained executable (around 1 MB on
+  macOS arm64; release builds use `--opt s`). Tagging `v*` runs the
+  [release workflow](.github/workflows/release.yml), which builds `bloodoas-linux-x64`,
+  `bloodoas-linux-arm64`, `bloodoas-macos-arm64` and `bloodoas-windows-x64.exe` and attaches them
   to the GitHub release the action downloads.
 - **WASM / npm**: the string-in/string-out entry points (`check_json`, `fix_yaml`) live in
-  [`wasm.blood`](wasm.blood); publishing an npm package and browser playground is planned.
+  [`wasm.blood`](wasm.blood); the npm package and browser playground are live and rebuilt with
+  `scripts/build-wasm.sh`.
 
 ## Pre-commit hook
 
@@ -437,7 +452,11 @@ make the file executable.
 
 ## Releasing
 
-Push a version tag and the release workflow builds the binaries, writes `SHA256SUMS.txt`, packs the npm tarball, publishes the GitHub release and publishes the npm package through [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers) (OIDC). No long-lived `NPM_TOKEN` secret is used.
+Push a version tag and the release workflow builds the binaries, writes `SHA256SUMS.txt`, packs the npm tarball, publishes the GitHub release and publishes the npm package through [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers) (OIDC). No long-lived `NPM_TOKEN` secret is used. The full procedure, including Homebrew, demo repo and VS Code extension steps, is in
+[`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md); compatibility contracts are in
+[`docs/STABILITY.md`](docs/STABILITY.md) and release history in [`CHANGELOG.md`](CHANGELOG.md).
+The CLI release workflow does not publish the VS Code extension; use
+[`editors/vscode/PUBLISHING.md`](editors/vscode/PUBLISHING.md) for Marketplace and Open VSX publishing.
 
 ```sh
 git tag vX.Y.Z
@@ -456,9 +475,12 @@ blood lint           # lint
 blood test           # 131 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs, bundling, nested and union schemas, security, headers, matching, remote refs and wasm exports
 scripts/build-wasm.sh # rebuild npm/dist/bloodoas.wasm
 cd npm && npm test   # WASM API and JS CLI smoke tests
+cd editors/vscode && npm run check && npm test  # VS Code extension (set BLOODOAS_BIN=../../bloodoas for integration test)
 blood build -o bloodoas
 bench/run.sh         # reproducible benchmark (downloads oasdiff/openapi-changes/Stripe spec)
 python3 bench/make_stats.py  # redraw docs/pictures/stats-{light,dark}.svg from bench/results.md
+scripts/diff/run.sh  # differential coverage against oasdiff, writes docs/DIFFERENTIAL.md
+scripts/measure-size.sh # report binary/WASM sizes; optional BLOODOAS_MAX_* budgets
 ```
 
 Project layout:
@@ -473,17 +495,20 @@ Project layout:
 | `policy.blood` | `bloodoas.yaml` parsing and `fail_on` logic |
 | `bless.blood` | `bloodoas.bless.yaml` parsing, expiry check and finding filtering |
 | `check.blood` | Rule checks and the auto-fix engine |
-| `format.blood` | Text and JSON output |
+| `format.blood` | Text, JSON, SARIF, GitHub annotation and Markdown output |
 | `cli.blood` | Argument parsing and `main` |
-| `wasm.blood` | String-in/string-out entry for a future WASM/npm build |
+| `wasm.blood` | Buffer-based WASM entry points for the npm package and browser playground |
 | `fixtures/` | Petstore, Users, Accounts, Billing, Composed, Rename, Shipping, Media, Catalog, Params, Nested, Union, Security, OAuth, Scheme, Constraints, Headers, Serialization, Roots, Visibility, Contract and multi-file specs used by tests and demos |
 | `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`) |
+| `scripts/diff/` | Differential coverage harness against oasdiff (`run.sh`, `run.py`, `normalize.py`, `mutations.py`) and [`docs/DIFFERENTIAL.md`](docs/DIFFERENTIAL.md) |
+| `scripts/measure-size.sh` | Binary/WASM size report and optional byte budgets |
 | `npm/` | `bloodoas` npm package: WASM binary, JS API for Node.js and browsers, CLI, smoke tests |
 | `install.sh` | curl installer with SHA-256 verification against the release checksums |
 | `install.ps1` | PowerShell installer for Windows x64 with SHA-256 verification |
 | `editors/vscode/` | VS Code extension with Problems panel diagnostics, check and fix commands |
 | `scripts/build-wasm.sh` | Builds `npm/dist/bloodoas.wasm` for the npm package |
-| `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)), generated stat graphics (`pictures/`) and the browser playground (`playground.html`, `bloodoas.wasm`) |
+| `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)), [`DIFFERENTIAL.md`](docs/DIFFERENTIAL.md), [`RULE_COVERAGE.md`](docs/RULE_COVERAGE.md), [`PERFORMANCE_NOTES.md`](docs/PERFORMANCE_NOTES.md), [`STABILITY.md`](docs/STABILITY.md), [`RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md), [`WINDOWS.md`](docs/WINDOWS.md), generated stat graphics (`pictures/`) and the browser playground (`playground.html`, `bloodoas.wasm`) |
+| `CHANGELOG.md` | Release history in Keep a Changelog format |
 
 ## Roadmap
 

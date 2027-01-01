@@ -12,10 +12,26 @@ to npm; `0.13.1` is the first release published from CI with npm Trusted Publish
 
 ## [Unreleased]
 
+### Added
+
+- Add differential coverage harness `scripts/diff/` and measured report `docs/DIFFERENTIAL.md`
+  against oasdiff 1.46.0 on fixtures and pinned Petstore, OpenAI and Stripe specs.
+- Add oasdiff rule coverage inventory in `docs/RULE_COVERAGE.md`.
+- Add `scripts/measure-size.sh` for binary/WASM size tracking with optional byte budgets.
+- Add VS Code extension packaging script, `editors/vscode/PUBLISHING.md` and
+  `.github/workflows/vscode-extension.yml`.
+
+### Changed
+
+- Optimize schema traversal and checks with borrowed views: Stripe check time drops about 3.6x
+  and peak RSS drops by about 12 MB; WASM size drops from 955 KB to 572 KB via `--lto full --opt z`;
+  release CLI binaries use `--opt s`.
+
 ### Docs
 
 - Add `CHANGELOG.md`, `docs/STABILITY.md` and `docs/RELEASE_CHECKLIST.md` with release history,
   stability and compatibility contracts, and the release procedure.
+- Add `docs/PERFORMANCE_NOTES.md` with profiling method and size/performance measurements.
 
 ## [0.19.0] - 2027-01-01
 

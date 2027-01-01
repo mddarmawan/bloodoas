@@ -21,8 +21,11 @@ Layout:
 - `npm/`: `bloodoas` npm package (WASM core, JS API, CLI, TypeScript types); rebuild wasm with `scripts/build-wasm.sh`.
 - `docs/`: benchmark method, stat SVG sources (`pictures/`) and the browser playground (`playground.html`, `bloodoas.wasm`).
 - `install.sh`: curl installer with SHA-256 verification.
-- `editors/vscode/`: VS Code extension (diagnostics, check and fix commands, node tests).
-- `.github/workflows/`: `ci.yml`, `release.yml` (Unix and Windows binaries, npm tarball, OIDC npm publish), `bench.yml`.
+- `editors/vscode/`: VS Code extension (diagnostics, check and fix commands, node tests, `PUBLISHING.md`).
+- `scripts/diff/`: differential coverage harness against oasdiff (`run.sh`, `run.py`, `normalize.py`, `mutations.py`).
+- `scripts/measure-size.sh`: binary/WASM size report with optional byte budgets.
+- `docs/`: `SPEED.md`, `DIFFERENTIAL.md`, `RULE_COVERAGE.md`, `PERFORMANCE_NOTES.md`, `STABILITY.md`, `RELEASE_CHECKLIST.md`, `WINDOWS.md`, stat graphics and playground.
+- `.github/workflows/`: `ci.yml`, `release.yml` (Unix and Windows binaries, npm tarball, OIDC npm publish), `bench.yml`, `vscode-extension.yml`.
 
 Commands:
 - `blood check`, `blood lint`, `blood test`
