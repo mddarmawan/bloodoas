@@ -8,8 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install Clang
-        run: sudo apt-get update && sudo apt-get install -y clang
+      - name: Install Clang and LLD
+        run: sudo apt-get update && sudo apt-get install -y clang lld
       - name: Install Blood 0.0.28
         run: |
           curl -fsSL https://blood-lang.org/install.sh -o /tmp/blood-install.sh
@@ -23,6 +23,14 @@ jobs:
         run: blood test
       - name: Build
         run: blood build -o bloodoas
+      - name: Build WASM
+        run: scripts/build-wasm.sh
+      - name: Check size budgets
+        env:
+          BLOODOAS_MAX_BIN: "2000000"
+          BLOODOAS_MAX_WASM: "1000000"
+          BLOODOAS_MAX_WASM_GZIP: "400000"
+        run: scripts/measure-size.sh bloodoas
       - name: Test npm package
         run: cd npm && npm test
       - name: Dogfood

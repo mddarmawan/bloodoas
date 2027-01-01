@@ -20,7 +20,10 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Run benchmark
         run: ./bench/run.sh bench/results.md
+      - name: Check benchmark thresholds
+        run: python3 scripts/check-bench.py bench/results.md --max-stripe-median-ms 2000 --max-stripe-rss-mb 250
       - name: Upload results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bench-results

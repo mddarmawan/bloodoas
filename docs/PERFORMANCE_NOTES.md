@@ -126,10 +126,17 @@ scripts/measure-size.sh bloodoas
 
 The script prints binary, WASM and gzip sizes, checks that the two WASM copies match, and can
 enforce byte budgets through `BLOODOAS_MAX_BIN`, `BLOODOAS_MAX_WASM` and
-`BLOODOAS_MAX_WASM_GZIP`. Example for the current tree:
+`BLOODOAS_MAX_WASM_GZIP`. Explicit paths can be passed as `scripts/measure-size.sh BINARY WASM`
+or through `BLOODOAS_BIN`, `BLOODOAS_WASM` and `BLOODOAS_DOCS_WASM`. CI runs the script with
+generous budgets (`BLOODOAS_MAX_BIN=2000000`, `BLOODOAS_MAX_WASM=1000000`,
+`BLOODOAS_MAX_WASM_GZIP=400000`) after building the default binary and rebuilding WASM; see
+[CI_GUARDRAILS.md](CI_GUARDRAILS.md) for the measured values and benchmark thresholds.
+
+A tighter check for a size-optimized local build:
 
 ```sh
-BLOODOAS_MAX_BIN=1100000 BLOODOAS_MAX_WASM=600000 scripts/measure-size.sh bloodoas
+BLOODOAS_MAX_BIN=1100000 BLOODOAS_MAX_WASM=700000 BLOODOAS_MAX_WASM_GZIP=250000 \
+  scripts/measure-size.sh bloodoas
 ```
 
 ## Validation
