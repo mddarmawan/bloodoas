@@ -734,8 +734,9 @@ def build_report(metadata, pair_results, spec_metadata, aggregate):
         "- Findings are normalized into a change key `(scope, family, target)`: `scope` is `METHOD /path` "
         "(with path template parameter names erased, so `/pets/{id}` and `/pets/{petId}` match) or `global`; "
         "`family` is the BloodOAS rule name (oasdiff rule ids are mapped onto equivalent families); `target` "
-        "identifies the changed property path, parameter name/location, response status, media type, header, "
-        "schema root, discriminator mapping, or security scheme/flow/scope."
+        "identifies the changed property path, parameter name/location (including object-valued parameter "
+        "property paths), response status, media type, header, schema root, discriminator mapping, or "
+        "security scheme/flow/scope."
     )
     lines.append(
         "- Property paths are normalized across representations: oasdiff `allOf[...]`/`oneOf[...]` qualifiers "
@@ -743,7 +744,10 @@ def build_report(metadata, pair_results, spec_metadata, aggregate):
         "oasdiff's root-array `items/` prefix and array-item property `items` aliases are accepted. "
         "`parameter-location-changed` expands to the old-location removal plus new-location required addition, "
         "which matches oasdiff's split representation. Security requirement removal is compared by scheme "
-        "because BloodOAS reports global policy removal once while oasdiff reports inherited endpoint removal."
+        "because BloodOAS reports global policy removal once while oasdiff reports inherited endpoint removal. "
+        "OpenAPI 3.1 type-list changes map oasdiff scalar type IDs whose text carries comma-separated type "
+        "lists onto `type-list-narrowed`/`type-list-widened`, and oasdiff response-body checks that omit the "
+        "status code match through a `response:?:schema` alias."
     )
     lines.append(
         "- A raw finding can contribute multiple keys (the two sides of a parameter location change) or alias "

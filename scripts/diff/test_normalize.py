@@ -477,6 +477,288 @@ class BloodOasBodyMappingTests(unittest.TestCase):
         )
 
 
+class ParameterObjectAndTypeListTests(unittest.TestCase):
+    def test_oasdiff_parameter_property_mappings(self):
+        cases = [
+            (
+                "request-parameter-property-became-required",
+                "the property `status` of the `query` request parameter `filter` became required",
+                "parameter-property-required-added",
+                "param:query:filter:property:status",
+            ),
+            (
+                "request-parameter-property-removed",
+                "removed the property `sort` from the `query` request parameter `filter`",
+                "parameter-property-removed",
+                "param:query:filter:property:sort",
+            ),
+            (
+                "request-parameter-property-type-changed",
+                "for the `query` request parameter `filter`, the `type` of property "
+                "`limit` was changed from `integer` to `string`",
+                "parameter-property-type-changed",
+                "param:query:filter:property:limit",
+            ),
+            (
+                "request-parameter-property-type-specialized",
+                "for the `header` request parameter `X-Filter`, the `type` of property "
+                "`region` was narrowed from `string` to `integer`",
+                "parameter-property-type-changed",
+                "param:header:X-Filter:property:region",
+            ),
+            (
+                "request-parameter-property-enum-value-removed",
+                "removed the enum value `full` from the property `mode` of the "
+                "`header` request parameter `X-Filter`",
+                "parameter-property-enum-values-removed",
+                "param:header:X-Filter:property:mode",
+            ),
+            (
+                "request-parameter-property-became-not-nullable",
+                "the `cursor` property of the `cookie` request parameter `prefs` "
+                "became not nullable",
+                "parameter-property-nullable-changed",
+                "param:cookie:prefs:property:cursor",
+            ),
+        ]
+        for oid, text, family, target in cases:
+            with self.subTest(oid=oid):
+                self.assertEqual(
+                    oas_keys(oas_finding(oid, text, operation="GET", path="/search")),
+                    [("GET /search", family, target)],
+                )
+
+    def test_bloodoas_parameter_property_mappings(self):
+        cases = [
+            (
+                "parameter-property-required-added",
+                "GET /search parameter 'filter' (query) property 'status' is now required",
+                "param:query:filter:property:status",
+            ),
+            (
+                "parameter-property-removed",
+                "GET /search parameter 'filter' (query) property 'sort' removed",
+                "param:query:filter:property:sort",
+            ),
+            (
+                "parameter-property-type-changed",
+                "GET /search parameter 'filter' (query) property 'limit' type changed "
+                "(integer -> string)",
+                "param:query:filter:property:limit",
+            ),
+            (
+                "parameter-property-enum-values-removed",
+                "GET /search parameter 'X-Filter' (header) property 'mode' enum removed "
+                "values: full",
+                "param:header:X-Filter:property:mode",
+            ),
+            (
+                "parameter-property-nullable-changed",
+                "GET /search parameter 'prefs' (cookie) property 'cursor' is no longer nullable",
+                "param:cookie:prefs:property:cursor",
+            ),
+        ]
+        for rule, subject, target in cases:
+            with self.subTest(rule=rule):
+                self.assertEqual(
+                    bos_keys(bos_finding(rule, subject, method="get", path="/search")),
+                    [("GET /search", rule, target)],
+                )
+
+    def test_request_body_enum_added_mapping(self):
+        self.assertEqual(
+            oas_keys(
+                oas_finding(
+                    "request-body-became-enum",
+                    "request body was restricted to a list of enum values",
+                    path="/notes",
+                )
+            ),
+            [("POST /notes", "request-body-enum-added", "request:schema")],
+        )
+        self.assertEqual(
+            bos_keys(
+                bos_finding(
+                    "request-body-enum-added",
+                    "POST /notes request schema enum restriction added: public, private",
+                    path="/notes",
+                )
+            ),
+            [("POST /notes", "request-body-enum-added", "request:schema")],
+        )
+        prop_keys = bos_keys(
+            bos_finding(
+                "request-body-enum-added",
+                "POST /notes request property 'tags[]' enum restriction added: a",
+                path="/notes",
+            )
+        )
+        self.assertIn(
+            ("POST /notes", "request-body-enum-added", "request:property:tags/items"),
+            prop_keys,
+        )
+        self.assertIn(
+            ("POST /notes", "request-property-enum-added", "request:property:tags/items"),
+            prop_keys,
+        )
+
+    def test_type_list_oasdiff_mappings(self):
+        cases = [
+            (
+                "request-property-type-changed",
+                "the `tags/items` request property `type` changed from `string, boolean` "
+                "to `string`",
+                "POST",
+                "/items",
+                "type-list-narrowed",
+                "request:property:tags/items",
+            ),
+            (
+                "request-body-type-changed",
+                "the request's body `type` changed from `string, number` to `string`",
+                "POST",
+                "/notes",
+                "type-list-narrowed",
+                "request:schema",
+            ),
+            (
+                "response-property-type-generalized",
+                "the `result` response's property `type` was widened from `string` to "
+                "`string, number` for status `200`",
+                "GET",
+                "/items",
+                "type-list-widened",
+                "response:200:property:result",
+            ),
+            (
+                "response-body-type-generalized",
+                "the response's body `type` was widened from `string` to `string, number` "
+                "for status `200`",
+                "GET",
+                "/value",
+                "type-list-widened",
+                "response:200:schema",
+            ),
+            (
+                "request-property-list-of-types-narrowed",
+                "the `value` request property list of types was narrowed from "
+                "`string, integer` to `string`",
+                "POST",
+                "/items",
+                "type-list-narrowed",
+                "request:property:value",
+            ),
+            (
+                "response-body-list-of-types-widened",
+                "the response's body list of types was widened from `string` to "
+                "`string, number` for status `200`",
+                "GET",
+                "/value",
+                "type-list-widened",
+                "response:200:schema",
+            ),
+        ]
+        for oid, text, method, path, family, target in cases:
+            with self.subTest(oid=oid):
+                keys = oas_keys(oas_finding(oid, text, operation=method, path=path))
+                self.assertIn((f"{method} {path}", family, target), keys)
+
+    def test_scalar_type_changes_keep_existing_families(self):
+        request_body = oas_keys(
+            oas_finding(
+                "request-body-type-changed",
+                "the request's body `type` changed from `object` to `array<object>`",
+                path="/reports",
+            )
+        )
+        self.assertEqual(
+            request_body,
+            [("POST /reports", "schema-type-changed", "request:schema")],
+        )
+        response_prop = oas_keys(
+            oas_finding(
+                "response-property-type-changed",
+                "the `items` response's property `type` changed from `string` to "
+                "`integer` for status `200`",
+                operation="GET",
+                path="/tags",
+            )
+        )
+        self.assertEqual(
+            response_prop,
+            [
+                (
+                    "GET /tags",
+                    "property-type-changed",
+                    "response:200:property:items",
+                )
+            ],
+        )
+
+    def test_bloodoas_type_list_mappings(self):
+        cases = [
+            (
+                "type-list-narrowed",
+                "POST /notes parameter 'filter' (query) type list narrowed "
+                "(string | number -> string)",
+                "post",
+                "/notes",
+                None,
+                "param:query:filter",
+            ),
+            (
+                "type-list-narrowed",
+                "POST /notes request schema type list narrowed "
+                "(string | number -> string)",
+                "post",
+                "/notes",
+                None,
+                "request:schema",
+            ),
+            (
+                "type-list-narrowed",
+                "POST /items request property 'tags[]' type list narrowed "
+                "(string | boolean -> string)",
+                "post",
+                "/items",
+                None,
+                "request:property:tags/items",
+            ),
+            (
+                "type-list-widened",
+                "GET /value response 200 schema type list widened "
+                "(string -> string | number)",
+                "get",
+                "/value",
+                "200",
+                "response:200:schema",
+            ),
+            (
+                "type-list-widened",
+                "GET /items response 200 property 'payload[]' type list widened "
+                "(string -> string | integer)",
+                "get",
+                "/items",
+                "200",
+                "response:200:property:payload/items",
+            ),
+        ]
+        for rule, subject, method, path, status, target in cases:
+            with self.subTest(subject=subject):
+                self.assertEqual(
+                    bos_keys(
+                        bos_finding(
+                            rule,
+                            subject,
+                            method=method,
+                            path=path,
+                            response=status,
+                        )
+                    ),
+                    [(f"{method.upper()} {path}", rule, target)],
+                )
+
+
 class ComparisonClassificationTests(unittest.TestCase):
     def test_response_body_constraint_is_matched_across_status_omission(self):
         blood = [
@@ -544,6 +826,72 @@ class ComparisonClassificationTests(unittest.TestCase):
         ]
         comparison = run.normalize_comparison(blood, oas)
         self.assertEqual(comparison["matched_keys_count"], 1)
+        self.assertEqual(comparison["oasdiff_only_keys_count"], 0)
+        self.assertEqual(comparison["bloodoas_only_keys_count"], 0)
+
+    def test_parameter_type_list_narrowing_is_classified_extra_rule(self):
+        category, rationale = normalize.classify_blood_only(
+            "type-list-narrowed",
+            {"target": "param:query:filter"},
+            {"subject": "POST /notes parameter 'filter' (query) type list narrowed"},
+        )
+        self.assertEqual(category, "bloodoas-extra-rule")
+        self.assertIn("parameter type-list", rationale)
+
+    def test_unmatched_type_list_request_change_needs_review(self):
+        category, _rationale = normalize.classify_blood_only(
+            "type-list-narrowed",
+            {"target": "request:property:value"},
+            {"subject": "POST /items request property 'value' type list narrowed"},
+        )
+        self.assertEqual(category, "needs-review")
+        category, _rationale = normalize.classify_blood_only(
+            "request-body-enum-added",
+            {"target": "request:schema"},
+            {"subject": "POST /notes request schema enum restriction added: a, b"},
+        )
+        self.assertEqual(category, "needs-review")
+
+    def test_parameter_object_property_changes_match(self):
+        blood = [
+            bos_finding(
+                "parameter-property-required-added",
+                "GET /search parameter 'filter' (query) property 'status' is now required",
+                method="get",
+                path="/search",
+            ),
+            bos_finding(
+                "parameter-property-enum-values-removed",
+                "GET /search parameter 'filter' (query) property 'status' enum removed "
+                "values: closed, pending",
+                method="get",
+                path="/search",
+            ),
+        ]
+        oas = [
+            oas_finding(
+                "request-parameter-property-became-required",
+                "the property `status` of the `query` request parameter `filter` became required",
+                operation="GET",
+                path="/search",
+            ),
+            oas_finding(
+                "request-parameter-property-enum-value-removed",
+                "removed the enum value `closed` from the property `status` of the "
+                "`query` request parameter `filter`",
+                operation="GET",
+                path="/search",
+            ),
+            oas_finding(
+                "request-parameter-property-enum-value-removed",
+                "removed the enum value `pending` from the property `status` of the "
+                "`query` request parameter `filter`",
+                operation="GET",
+                path="/search",
+            ),
+        ]
+        comparison = run.normalize_comparison(blood, oas)
+        self.assertEqual(comparison["matched_keys_count"], 2)
         self.assertEqual(comparison["oasdiff_only_keys_count"], 0)
         self.assertEqual(comparison["bloodoas_only_keys_count"], 0)
 

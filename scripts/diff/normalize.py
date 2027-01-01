@@ -255,6 +255,42 @@ def blood_entries(finding):
     elif rule == "parameter-nullable-changed":
         loc, name = _bos_param(subject)
         add(rule, "param:%s:%s" % (loc, name))
+    elif rule in (
+        "parameter-property-required-added",
+        "parameter-property-removed",
+        "parameter-property-type-changed",
+        "parameter-property-enum-values-removed",
+        "parameter-property-nullable-changed",
+    ):
+        loc, name = _bos_param(subject)
+        prop = normalize_prop_bos(_bos_property(subject) or "")
+        add(rule, "param:%s:%s:property:%s" % (loc, name, prop))
+    elif rule == "request-body-enum-added":
+        prop = _bos_property(subject)
+        if prop:
+            target = _prop_target(normalize_prop_bos(prop), "request")
+            add(rule, target)
+            # oasdiff reports array-item or nested schema-root enum additions
+            # under its request-property family.
+            add("request-property-enum-added", target)
+        else:
+            add(rule, "request:schema")
+    elif rule == "type-list-narrowed":
+        loc, name = _bos_param(subject)
+        if loc:
+            add(rule, "param:%s:%s" % (loc, name))
+        else:
+            prop = _bos_property(subject)
+            if prop:
+                add(rule, _prop_target(normalize_prop_bos(prop), "request"))
+            else:
+                add(rule, "request:schema")
+    elif rule == "type-list-widened":
+        prop = _bos_property(subject)
+        if prop:
+            add(rule, _prop_target(normalize_prop_bos(prop), "response", status))
+        else:
+            add(rule, "response:%s:schema" % (status or "?"))
     elif rule == "request-body-removed":
         add(rule, "request:body")
     elif rule in ("union-branch-removed", "union-branch-added"):
@@ -392,6 +428,35 @@ def _oas_param(text):
     if match:
         return match.group(2), match.group(1)
     return None, None
+
+
+def _oas_param_property(text):
+    """Parse oasdiff text for an object-valued parameter property update."""
+    loc, name = _oas_param(text)
+    if not loc:
+        return None, None, None
+    prop = None
+    patterns = (
+        r"the\s+`([^`]+)`\s+property\s+of\s+the\s+`(?:query|header|cookie|path)`",
+        r"the\s+property\s+`([^`]+)`\s+of\s+the\s+`(?:query|header|cookie|path)`",
+        r"removed\s+the\s+(?:required\s+)?property\s+`([^`]+)`\s+from\s+the",
+        r"`type`\s+of\s+property\s+`([^`]+)`",
+        r"property\s+`([^`]+)`\s+of\s+the",
+    )
+    for pattern in patterns:
+        value = _first(pattern, text)
+        if value:
+            prop = normalize_prop_oas(value)
+            break
+    return loc, name, prop
+
+
+def _oas_is_type_list_change(text):
+    """Detect oasdiff scalar-ID type changes whose text carries a type list."""
+    match = re.search(r"from\s+`([^`]+)`\s+to\s+`([^`]+)`", text)
+    if not match:
+        return False
+    return "," in match.group(1) or "," in match.group(2)
 
 
 def _oas_request_prop(text):
@@ -554,17 +619,36 @@ def oasdiff_entries(finding):
             _oas_status(text),
         )
         return entries
+    if oid == "request-property-list-of-types-narrowed":
+        add_prop("type-list-narrowed", _oas_request_prop(text), "request", None)
+        return entries
+    if oid == "response-property-list-of-types-widened":
+        add_prop("type-list-widened", _oas_response_prop(text), "response", _oas_status(text))
+        return entries
     if oid in ("request-property-type-changed", "request-property-format-changed"):
         is_format = oid == "request-property-format-changed" or bool(
             re.search(r"`format`\s+(?:was\s+)?changed", text)
         )
+        if not is_format and _oas_is_type_list_change(text):
+            add_prop("type-list-narrowed", _oas_request_prop(text), "request", None)
+            return entries
         family = "property-format-changed" if is_format else "property-type-changed"
         add_prop(family, _oas_request_prop(text), "request", None)
+        return entries
+    if oid == "request-property-type-specialized":
+        add_prop("property-type-changed", _oas_request_prop(text), "request", None)
+        return entries
+    if oid == "response-property-type-generalized":
+        family = "type-list-widened" if _oas_is_type_list_change(text) else "property-type-changed"
+        add_prop(family, _oas_response_prop(text), "response", _oas_status(text))
         return entries
     if oid in ("response-property-type-changed", "response-property-format-changed"):
         is_format = oid == "response-property-format-changed" or bool(
             re.search(r"`format`\s+(?:was\s+)?changed", text)
         )
+        if not is_format and _oas_is_type_list_change(text):
+            add_prop("type-list-widened", _oas_response_prop(text), "response", _oas_status(text))
+            return entries
         family = "property-format-changed" if is_format else "property-type-changed"
         add_prop(family, _oas_response_prop(text), "response", _oas_status(text))
         return entries
@@ -580,6 +664,9 @@ def oasdiff_entries(finding):
     if oid == "request-body-enum-value-removed":
         add("schema-enum-values-removed", "request:schema")
         return entries
+    if oid == "request-body-became-enum":
+        add("request-body-enum-added", "request:schema")
+        return entries
     if oid == "request-property-became-enum":
         add_prop("request-property-enum-added", _oas_request_prop(text), "request", None)
         return entries
@@ -594,6 +681,56 @@ def oasdiff_entries(finding):
     if oid in ("request-parameter-became-required", "new-required-request-parameter"):
         loc, name = _oas_param(text)
         add("parameter-required-added", "param:%s:%s" % (loc, name))
+        return entries
+    if oid == "request-parameter-property-became-required":
+        loc, name, prop = _oas_param_property(text)
+        add(
+            "parameter-property-required-added",
+            "param:%s:%s:property:%s" % (loc, name, prop),
+        )
+        return entries
+    if oid == "request-parameter-property-removed":
+        loc, name, prop = _oas_param_property(text)
+        add(
+            "parameter-property-removed",
+            "param:%s:%s:property:%s" % (loc, name, prop),
+        )
+        return entries
+    if oid in (
+        "request-parameter-property-type-changed",
+        "request-parameter-property-type-specialized",
+        "request-parameter-property-type-generalized",
+    ):
+        loc, name, prop = _oas_param_property(text)
+        add(
+            "parameter-property-type-changed",
+            "param:%s:%s:property:%s" % (loc, name, prop),
+        )
+        return entries
+    if oid == "request-parameter-property-enum-value-removed":
+        loc, name, prop = _oas_param_property(text)
+        add(
+            "parameter-property-enum-values-removed",
+            "param:%s:%s:property:%s" % (loc, name, prop),
+        )
+        return entries
+    if oid == "request-parameter-property-became-not-nullable":
+        loc, name, prop = _oas_param_property(text)
+        add(
+            "parameter-property-nullable-changed",
+            "param:%s:%s:property:%s" % (loc, name, prop),
+        )
+        return entries
+    if oid == "request-parameter-property-list-of-types-narrowed":
+        loc, name, prop = _oas_param_property(text)
+        add(
+            "type-list-narrowed",
+            "param:%s:%s:property:%s" % (loc, name, prop),
+        )
+        return entries
+    if oid == "request-parameter-list-of-types-narrowed":
+        loc, name = _oas_param(text)
+        add("type-list-narrowed", "param:%s:%s" % (loc, name))
         return entries
     if oid == "request-parameter-removed":
         loc, name = _oas_param(text)
@@ -779,11 +916,27 @@ def oasdiff_entries(finding):
     if oid == "request-body-became-required":
         add("request-body-required-added", "request:body")
         return entries
-    if oid == "request-body-type-changed":
-        add("schema-type-changed", "request:schema")
+    if oid == "request-body-list-of-types-narrowed":
+        add("type-list-narrowed", "request:schema")
         return entries
-    if oid == "response-body-type-changed":
-        add("schema-type-changed", "response:%s:schema" % (_oas_status(text) or "?"))
+    if oid == "response-body-list-of-types-widened":
+        add(
+            "type-list-widened",
+            "response:%s:schema" % (_oas_status(text) or "?"),
+        )
+        return entries
+    if oid == "request-body-type-changed":
+        if _oas_is_type_list_change(text):
+            add("type-list-narrowed", "request:schema")
+        else:
+            add("schema-type-changed", "request:schema")
+        return entries
+    if oid in ("response-body-type-changed", "response-body-type-generalized"):
+        status = _oas_status(text) or "?"
+        if _oas_is_type_list_change(text):
+            add("type-list-widened", "response:%s:schema" % status)
+        else:
+            add("schema-type-changed", "response:%s:schema" % status)
         return entries
     if oid in ("request-optional-property-became-read-only", "request-required-property-became-read-only"):
         add_prop("request-property-read-only-added", _oas_request_prop(text), "request", None)
@@ -1012,6 +1165,14 @@ _EXPECTED_MATCH = {
     "response-body-became-nullable",
     "request-body-nullable-changed",
     "parameter-nullable-changed",
+    "parameter-property-required-added",
+    "parameter-property-removed",
+    "parameter-property-type-changed",
+    "parameter-property-enum-values-removed",
+    "parameter-property-nullable-changed",
+    "request-body-enum-added",
+    "type-list-narrowed",
+    "type-list-widened",
 }
 
 
@@ -1034,6 +1195,12 @@ def classify_blood_only(rule, entry, finding):
         return ("needs-review", "request nullability removal is expected to match oasdiff")
     if rule == "parameter-type-changed" and "integer -> string" not in subject:
         return ("needs-review", "parameter type change is expected to match oasdiff unless type-generalized")
+    if rule == "type-list-narrowed" and target.startswith("param:"):
+        return (
+            "bloodoas-extra-rule",
+            "oasdiff breaking output has no finding for parameter type-list narrowing "
+            "(its changelog reports request-parameter-type-generalized at info level)",
+        )
     if rule in _EXPECTED_MATCH:
         return ("needs-review", "expected an equivalent oasdiff breaking finding")
     if rule in _BLOOD_ONLY_DEFAULTS:
