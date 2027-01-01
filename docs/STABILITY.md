@@ -90,6 +90,7 @@ trailing newline:
 
 ```json
 {
+  "schemaVersion": 1,
   "ok": false,
   "fail_on": "error",
   "summary": {
@@ -118,6 +119,9 @@ trailing newline:
 
 Contract details:
 
+- `schemaVersion` is the JSON report schema version. It is the integer `1` in this release and
+  is always the first top-level field. See
+  [Machine-readable output versioning](#machine-readable-output-versioning).
 - `ok` is false only when an active finding reaches `fail_on`. Accepted findings do not make
   `ok` false.
 - `fail_on` is `error`, `warn` or `never`.
@@ -127,8 +131,9 @@ Contract details:
 - `findings` and `accepted` use the same finding shape. `response`, `field` and `pointer` are
   omitted when empty. `severity` is `error` or `warning`. `method` is lowercase in JSON.
 - `pointer` is an RFC 6901 JSON Pointer into the revision document.
-- The WASM error report has a smaller shape: `{"ok":false,"error":"..."}` on parse or UTF-8
-  failure, with no `summary` or `findings`.
+- The WASM error report has a smaller shape:
+  `{"schemaVersion":1,"ok":false,"error":"..."}` on parse or UTF-8 failure, with no `summary`
+  or `findings`.
 
 ### SARIF
 
@@ -182,6 +187,33 @@ The default text report prints `BREAKING  rule  subject`, two-space-indented `me
 `N finding(s): E error(s), W warning(s)`, a `bloodoas bless` hint, optional accepted and expired
 lines, and `result: failing|passing (fail_on=LEVEL)`. The accepted and result lines are omitted
 when there is nothing to report.
+
+### Machine-readable output versioning
+
+JSON check reports carry a top-level `schemaVersion` field with the integer value `1`. The
+field covers `bloodoas check --format json`, `bloodoas check --json`, the npm
+`checkJson()`/`check()` report and the WASM `bloodoas_check_json` output. Error objects returned
+by `checkJson()` or the WASM export for parse or UTF-8 failures keep the same field and value:
+`{"schemaVersion":1,"ok":false,"error":"..."}`.
+
+The current top-level key order is `schemaVersion`, `ok`, `fail_on`, `summary`, `findings`,
+`accepted`. Parse error objects use `schemaVersion`, `ok`, `error`. Consumers should read
+fields by name rather than position, but the emitted order is stable for a given
+`schemaVersion`.
+
+Compatibility rules:
+
+- Adding a field, such as a new finding property or summary counter, is backward-compatible and
+  keeps the same `schemaVersion`. Consumers ignore unknown fields within a supported version.
+- Renaming or removing a field, changing a field's type, or changing the meaning of `ok`,
+  `fail_on` or severity values changes the report shape. It increments `schemaVersion` and is a
+  breaking change.
+- Consumers check `schemaVersion` before reading fields. A report with a `schemaVersion` they
+  do not support should be rejected rather than parsed on a best-effort basis.
+- The native CLI, npm and WASM builds share the report shape, so they share the same
+  `schemaVersion`.
+- SARIF keeps its own `version: "2.1.0"` and `$schema` fields. GitHub annotations and Markdown
+  remain human-readable formats without a schema version.
 
 ## Fix output
 
@@ -300,12 +332,12 @@ network calls). Package exports:
 
 Report and result contracts:
 
-- `check()` returns the parsed report object with `ok`, `fail_on`, `summary` (`total`, `errors`,
-  `warnings`, `accepted`, `expired_blessings`), `findings` and `accepted`. The WASM build always
-  uses the default policy (`fail_on: error`, no rule overrides) and does not read policy or bless
-  files, so accepted is empty and blessing counters are 0.
+- `check()` returns the parsed report object with `schemaVersion`, `ok`, `fail_on`, `summary`
+  (`total`, `errors`, `warnings`, `accepted`, `expired_blessings`), `findings` and `accepted`.
+  The WASM build always uses the default policy (`fail_on: error`, no rule overrides) and does
+  not read policy or bless files, so accepted is empty and blessing counters are 0.
 - `checkJson()` returns the same JSON reported by `check --json`, or
-  `{"ok":false,"error":"..."}` for parse or UTF-8 errors.
+  `{"schemaVersion":1,"ok":false,"error":"..."}` for parse or UTF-8 errors.
 - `fix()` returns YAML text, or `""` when either spec cannot be parsed.
 - `rules()` returns rule objects with `id`, `title`, `severity`, `what`, `why`, `fix` and
   `example`.
@@ -356,36 +388,6 @@ Upgrade policy:
 - Remote `http(s)` `$ref` fetching stays out of scope until a pinned Blood toolchain provides the
   required HTTP/TLS support in `std`; upgrading Blood does not by itself enable network fetches.
 
-## Proposed machine-readable output versioning
-
-Status: proposal. This is not implemented in 0.20.0. Current JSON reports have no
-`schemaVersion` field, and no code reads one.
-
-To make machine consumers safer before 1.0, add a top-level version field to the JSON report
-emitted by `bloodoas check --json` and the npm `checkJson()`/`check()` API, for example:
-
-```json
-{"schemaVersion": 1, "ok": false, "fail_on": "error", "summary": {}, "findings": [], "accepted": []}
-```
-
-Proposed rules for that field:
-
-- Additive fields such as a new finding property or summary counter keep the same
-  `schemaVersion`.
-- Renaming or removing a field, changing its type or changing the meaning of `ok`, `fail_on` or
-  severity values increments `schemaVersion`.
-- Parse error objects keep the same field, for example
-  `{"schemaVersion": 1, "ok": false, "error": "..."}`.
-- The WASM API shares the report shape, so it shares the same `schemaVersion`. SARIF keeps its
-  own `version: "2.1.0"` and `$schema` fields; GitHub annotations and Markdown remain
-  human-readable formats without a schema version.
-- Consumers check `schemaVersion` before reading fields and ignore unknown fields within a
-  supported version.
-
-This proposal should be implemented in a dedicated minor release with tests for both the native
-CLI and npm/WASM builds. It is listed here so the compatibility surface is explicit, not because
-it ships today.
-
 ## Deprecation policy
 
 Until 1.0, the project aims to keep contract changes predictable even though 0.x minor releases
@@ -401,8 +403,9 @@ may break compatibility:
 - Rule ID renames keep the old name working as an alias for at least one minor release where
   feasible. Subject format changes that affect `bloodoas.bless.yaml` are called out explicitly
   and should include an upgrade note.
-- JSON field changes follow the proposed `schemaVersion` rules once that proposal is
-  implemented. Removing a field without a version bump is a bug.
+- JSON field changes follow the `schemaVersion` rules under
+  [Machine-readable output versioning](#machine-readable-output-versioning). Removing a field
+  or changing its shape without a version bump is a bug.
 - There is no automated deprecation warning in the 0.20.0 CLI. Deprecations are announced in
   `CHANGELOG.md` and the affected docs. The project does not use git tags as mutable aliases:
   `vX.Y.Z` tags are immutable.

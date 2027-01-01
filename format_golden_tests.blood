@@ -1,0 +1,190 @@
+namespace bloodoas
+
+priv fn golden_base() -> str {
+    std.text.join([
+        "openapi: 3.0.3",
+        "info:",
+        "  title: Golden",
+        "  version: 1.0.0",
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "    post:",
+        "      responses:",
+        "        '201':",
+        "          description: created",
+    ], "\n")
+}
+
+priv fn golden_revision() -> str {
+    std.text.join([
+        "openapi: 3.0.3",
+        "info:",
+        "  title: Golden",
+        "  version: 1.1.0",
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+    ], "\n")
+}
+
+priv fn golden_tricky_finding() -> Finding {
+    Finding {
+        rule: "operation-removed",
+        severity: .Warning,
+        path: "/x",
+        old_path: "",
+        method: "get",
+        response_code: "",
+        field: "",
+        pointer: "",
+        old_pointer: "",
+        subject: "GET /x,y:z%w",
+        message: "line1%\nline2\r",
+    }
+}
+
+test "golden JSON report for clean pair" {
+    let old = parse_document(golden_base())?
+    let new = parse_document(golden_base())?
+    let findings = check_specs(old, new)
+    assert findings.len() == 0
+    let report = report_json(findings, .Error)
+    assert report == "{\"schemaVersion\":1,\"ok\":true,\"fail_on\":\"error\",\"summary\":{\"total\":0,\"errors\":0,\"warnings\":0,\"accepted\":0,\"expired_blessings\":0},\"findings\":[],\"accepted\":[]}"
+    let doc = parse_document(report)?
+    assert map_get(doc, "schemaVersion") == .Some(.Int { n: 1 })
+    assert map_get(doc, "ok") == .Some(.Bool { b: true })
+}
+
+test "golden JSON report for breaking pair" {
+    let old = parse_document(golden_base())?
+    let new = parse_document(golden_revision())?
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    let report = report_json(findings, .Error)
+    let expected = std.text.join([
+        "{\"schemaVersion\":1,\"ok\":false,\"fail_on\":\"error\",",
+        "\"summary\":{\"total\":1,\"errors\":1,\"warnings\":0,\"accepted\":0,\"expired_blessings\":0},",
+        "\"findings\":[{",
+        "\"rule\":\"operation-removed\",\"severity\":\"error\",\"path\":\"/pets\",\"method\":\"post\",",
+        "\"pointer\":\"/paths/~1pets/post\",\"subject\":\"POST /pets\",",
+        "\"message\":\"Operation POST /pets was removed; clients that call it will get 404 or 405. Run `bloodoas fix` to restore it.\"",
+        "}],",
+        "\"accepted\":[]}",
+    ], "")
+    assert report == expected
+    let doc = parse_document(report)?
+    let keys = ["schemaVersion", "ok", "fail_on", "summary", "findings", "accepted"]
+    assert map_get(doc, "schemaVersion") == .Some(.Int { n: 1 })
+    assert map_get(doc, "fail_on") == .Some(.Str { s: "error" })
+    for key in keys {
+        assert map_has(doc, key)
+    }
+}
+
+test "golden text report for breaking pair" {
+    let old = parse_document(golden_base())?
+    let new = parse_document(golden_revision())?
+    let findings = check_specs(old, new)
+    let body = std.text.join([
+        "BREAKING  operation-removed  POST /pets",
+        "  Operation POST /pets was removed; clients that call it will get 404 or 405. Run `bloodoas fix` to restore it.",
+        "  details: bloodoas explain operation-removed",
+        "",
+        "1 finding(s): 1 error(s), 0 warning(s)",
+        "accept a break on purpose: bloodoas bless <rule> --subject \"<subject>\" --reason \"...\" --until YYYY-MM-DD",
+        "result: failing (fail_on=error)",
+    ], "\n")
+    let expected = "$body\n"
+    assert render_report_text(findings, .Error) == expected
+}
+
+test "golden SARIF report structure and fields" {
+    let old = parse_document(golden_base())?
+    let new = parse_document(golden_revision())?
+    let findings = check_specs(old, new)
+    let sarif = report_sarif(findings, .Error, "openapi.yaml")
+    let prefix = "{\"$$schema\":\"https://json.schemastore.org/sarif-2.1.0.json\",\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"bloodoas\",\"version\":\"0.20.0\",\"informationUri\":\"https://github.com/mddarmawan/bloodoas\",\"rules\":["
+    assert sarif.starts_with(prefix)
+    let doc = parse_document(sarif)?
+    assert map_get(doc, "$$schema") == .Some(.Str { s: "https://json.schemastore.org/sarif-2.1.0.json" })
+    assert map_get(doc, "version") == .Some(.Str { s: "2.1.0" })
+    let runs = map_get(doc, "runs") ?? .Null
+    assert seq_count(runs) == 1
+    if runs is .Seq { items } {
+        let run = items[0]
+        let tool = map_get(run, "tool") ?? .Null
+        let driver = map_get(tool, "driver") ?? .Null
+        assert map_get(driver, "name") == .Some(.Str { s: "bloodoas" })
+        assert map_get(driver, "version") == .Some(.Str { s: "0.20.0" })
+        assert map_get(driver, "informationUri") == .Some(.Str { s: "https://github.com/mddarmawan/bloodoas" })
+        let rule_values = map_get(driver, "rules") ?? .Null
+        assert seq_count(rule_values) > 0
+        if rule_values is .Seq { items } {
+            for rule in items {
+                assert map_has(rule, "id")
+                assert map_has(rule, "name")
+                assert map_get(rule, "shortDescription") is .Some(.Map { .. })
+                assert map_get(rule, "fullDescription") is .Some(.Map { .. })
+                assert map_get(rule, "help") is .Some(.Map { .. })
+                assert map_get(rule, "properties") is .Some(.Map { .. })
+            }
+        }
+        let results = map_get(run, "results") ?? .Null
+        let expected_results = "[{\"ruleId\":\"operation-removed\",\"level\":\"error\",\"message\":{\"text\":\"POST /pets: Operation POST /pets was removed; clients that call it will get 404 or 405. Run `bloodoas fix` to restore it.\"},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":\"openapi.yaml\"}}}],\"properties\":{\"path\":\"/pets\",\"method\":\"post\",\"pointer\":\"/paths/~1pets/post\"}}]"
+        assert json_emit(results) == expected_results
+    }
+}
+
+test "golden GitHub annotation format and escaping" {
+    let old = parse_document(golden_base())?
+    let new = parse_document(golden_revision())?
+    let findings = check_specs(old, new)
+    let body = "::error file=openapi.yaml,title=operation-removed::POST /pets: Operation POST /pets was removed; clients that call it will get 404 or 405. Run `bloodoas fix` to restore it."
+    let expected = "$body\n"
+    assert report_github(findings, "openapi.yaml") == expected
+
+    let tricky: Vec<Finding> = [golden_tricky_finding()]
+    let escaped_body = "::warning file=api/spec%2Cv1%3A100%25.yaml,title=operation-removed::GET /x,y:z%25w: line1%25%0Aline2%0D"
+    let escaped_expected = "$escaped_body\n"
+    assert report_github(tricky, "api/spec,v1:100%.yaml") == escaped_expected
+
+    let newline_uri: Vec<Finding> = [golden_tricky_finding()]
+    let newline_body = "::warning file=a%0Ab%0Dc,title=operation-removed::GET /x,y:z%25w: line1%25%0Aline2%0D"
+    let newline_expected = "$newline_body\n"
+    assert report_github(newline_uri, "a\nb\rc") == newline_expected
+}
+
+test "golden Markdown report table" {
+    let old = parse_document(golden_base())?
+    let new = parse_document(golden_revision())?
+    let findings = check_specs(old, new)
+    let accepted: Vec<Finding> = []
+    let body = std.text.join([
+        "### bloodoas: 1 breaking change(s)",
+        "",
+        "| Severity | Rule | Where | Details |",
+        "|---|---|---|---|",
+        "| error | `operation-removed` | POST /pets | Operation POST /pets was removed; clients that call it will get 404 or 405. Run `bloodoas fix` to restore it. |",
+        "",
+        "",
+        "<sub>fail_on=error · result: failing · run `bloodoas explain <rule>` for the full explanation</sub>",
+    ], "\n")
+    let expected = "$body\n"
+    assert render_report_markdown_with_bless(findings, accepted, 0, .Error) == expected
+}
+
+test "golden WASM error report keeps schemaVersion" {
+    let report = check_json("a: [", golden_base())
+    assert report.starts_with("{\"schemaVersion\":1,\"ok\":false,\"error\":\"base spec:")
+    let doc = parse_document(report)?
+    assert map_get(doc, "schemaVersion") == .Some(.Int { n: 1 })
+    assert map_get(doc, "ok") == .Some(.Bool { b: false })
+    assert map_get(doc, "error") is .Some(.Str { .. })
+}

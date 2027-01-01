@@ -5,13 +5,14 @@ namespace bloodoas
 
 priv fn error_json(message: str) -> str {
     let entries: Vec<Entry> = [
+        Entry { key: "schemaVersion", value: .Int { n: 1 } },
         Entry { key: "ok", value: .Bool { b: false } },
         Entry { key: "error", value: .Str { s: message.clone() } },
     ]
     json_emit(.Map { entries })
 }
 
-/// Report JSON (same shape as `bloodoas check --json`) for two spec texts, or `{"ok":false,"error":...}`.
+/// Report JSON (same shape as `bloodoas check --json`) for two spec texts, or `{"schemaVersion":1,"ok":false,"error":...}`.
 pub fn check_json(base_text: str, new_text: str) -> str {
     let old_result = try { parse_document(base_text)? }
     let old = match old_result {
@@ -68,11 +69,11 @@ priv fn decode_utf8(bytes: [u8]) -> Option<str> {
 pub fn bloodoas_check_json(base: [u8], revision: [u8], mut out: [u8]) -> i32 {
     let base_opt = decode_utf8(base)
     if base_opt is .None {
-        return copy_out("{\"ok\":false,\"error\":\"base spec is not valid UTF-8\"}", mut out)
+        return copy_out("{\"schemaVersion\":1,\"ok\":false,\"error\":\"base spec is not valid UTF-8\"}", mut out)
     }
     let rev_opt = decode_utf8(revision)
     if rev_opt is .None {
-        return copy_out("{\"ok\":false,\"error\":\"revision spec is not valid UTF-8\"}", mut out)
+        return copy_out("{\"schemaVersion\":1,\"ok\":false,\"error\":\"revision spec is not valid UTF-8\"}", mut out)
     }
     let report = check_json(base_opt ?? "", rev_opt ?? "")
     copy_out(report, mut out)
