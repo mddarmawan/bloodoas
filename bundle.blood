@@ -1,0 +1,269 @@
+/// External `$ref` bundling: files referenced from a spec (`./common.yaml#/components/schemas/Pet`)
+/// are loaded, rewritten to local pointers under the `x-bloodoas-bundle` extension and attached to
+/// the root document, so every rule and fix keeps working on a single Value tree.
+namespace bloodoas
+
+pub struct Bundle {
+    pub files_key: Vec<str>,
+    pub files_dir: Vec<str>,
+    pub files_ns: Vec<str>,
+    pub files_root: Vec<Value>,
+    pub files_done: Vec<bool>,
+    pub git_ref: str,
+    pub is_git: bool,
+}
+
+/// Quick text scan: true when the document has a `$ref` whose value does not start with `#`.
+pub fn has_external_ref(text: str) -> bool {
+    let bs = std.bytes.of_str(text)
+    let n = bs.len()
+    let i: u64 = 0
+    while i + 4 < n {
+        if bs[i] == '$' && bs[i + 1] == 'r' && bs[i + 2] == 'e' && bs[i + 3] == 'f' {
+            let j = i + 4
+            let limit = if i + 24 < n { i + 24 } else { n }
+            let found_colon = false
+            while j < n && j < limit {
+                if bs[j] == ':' {
+                    found_colon = true
+                    break
+                }
+                j += 1
+            }
+            if found_colon {
+                let k = j + 1
+                while k < n && (bs[k] == ' ' || bs[k] == '\t' || bs[k] == '"' || bs[k] == '\'') { k += 1 }
+                if k < n && bs[k] != '#' { return true }
+            }
+            i += 4
+        } else {
+            i += 1
+        }
+    }
+    false
+}
+
+/// Directory part of a path ("" when there is no slash).
+pub fn dir_of(path: str) -> str {
+    let bs = std.bytes.of_str(path)
+    let i = bs.len()
+    while i > 0 {
+        if bs[i - 1] == '/' {
+            let d: str = path[0..i - 1].clone()
+            return d
+        }
+        i -= 1
+    }
+    ""
+}
+
+/// Join a relative reference onto a base directory and normalize `.` and `..` segments.
+pub fn join_path(base: str, rel: str) -> str {
+    if rel.starts_with("/") { return normalize_segments(rel) }
+    if base.len() == 0 { return normalize_segments(rel) }
+    normalize_segments("${base}/${rel}")
+}
+
+priv fn normalize_segments(path: str) -> str {
+    let absolute = path.starts_with("/")
+    let parts: Vec<str> = []
+    for seg in path.split("/") {
+        if seg.len() == 0 || seg == "." { continue }
+        if seg == ".." {
+            if parts.len() > 0 && parts[parts.len() - 1] != ".." {
+                parts.truncate(parts.len() - 1)
+            } else if !absolute {
+                parts.push("..")
+            }
+            continue
+        }
+        parts.push(seg.clone())
+    }
+    let out = std.bytes.Bytes.new()
+    if absolute { out.push_byte('/') }
+    for i in 0..parts.len() {
+        if i > 0 { out.push_byte('/') }
+        out.push_str(parts[i])
+    }
+    out.to_str() ?? ""
+}
+
+pub struct SpecOrigin {
+    pub dir: str,
+    pub git_ref: str,
+    pub is_git: bool,
+}
+
+/// Work out whether a spec argument is a local file or a `<git-ref>:<path>` input and its base
+/// directory.
+pub fn spec_origin(path: str) -> SpecOrigin needs { std.sys.Fs } {
+    if std.sys.Fs.exists(path) ?? false {
+        return SpecOrigin { dir: dir_of(path), git_ref: "", is_git: false }
+    }
+    let bs = std.bytes.of_str(path)
+    for i in 0..bs.len() {
+        if bs[i] == ':' {
+            let git_ref: str = path[0..i].clone()
+            let file_part: str = path[i + 1..].clone()
+            return SpecOrigin { dir: dir_of(file_part), git_ref, is_git: true }
+        }
+    }
+    SpecOrigin { dir: dir_of(path), git_ref: "", is_git: false }
+}
+
+priv fn find_char(s: str, want: u8) -> Option<u64> {
+    let bs = std.bytes.of_str(s)
+    for i in 0..bs.len() {
+        if bs[i] == want { return .Some(i) }
+    }
+    .None
+}
+
+/// Split `file#fragment` into the file part and a JSON Pointer fragment ("" when absent).
+priv fn split_ref(ref_text: str) -> (str, str) {
+    match find_char(ref_text, '#') {
+        .Some(i) => {
+            let file: str = ref_text[0..i].clone()
+            let raw: str = ref_text[i + 1..].clone()
+            if raw.len() == 0 { (file, "") }
+            else if raw.starts_with("/") { (file, raw) }
+            else { (file, "") }
+        },
+        .None => (ref_text.clone(), ""),
+    }
+}
+
+priv fn read_bundle_file(b: Bundle, key: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, CliError } {
+    if b.is_git {
+        return git_show("${b.git_ref}:${key}")?
+    }
+    std.sys.Fs.read_text(key)?
+}
+
+priv fn resolve_external(
+    mut b: Bundle,
+    dir: str,
+    file_part: str,
+    fragment: str,
+    depth: u64,
+) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, CliError } {
+    if depth > 32 { return "" }
+    if file_part.starts_with("http://") || file_part.starts_with("https://") { return "" }
+    let key = join_path(dir, file_part)
+    for i in 0..b.files_key.len() {
+        if b.files_key[i] == key {
+            let ns = b.files_ns[i].clone()
+            return "#/x-bloodoas-bundle/${ns}${fragment}"
+        }
+    }
+    let ns = "f${b.files_key.len() + 1}"
+    let text = read_bundle_file(b, key)?
+    let parsed = parse_document(text) catch {
+        e => fail CliError { message: "${key}: ${e.message}" }
+    }
+    b.files_key.push(key.clone())
+    b.files_dir.push(dir_of(key))
+    b.files_ns.push(ns.clone())
+    b.files_root.push(parsed)
+    b.files_done.push(false)
+    "#/x-bloodoas-bundle/${ns}${fragment}"
+}
+
+priv fn rewrite_value(
+    mut b: Bundle,
+    v: Value,
+    ns: str,
+    dir: str,
+    is_root: bool,
+    depth: u64,
+) -> Value needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, CliError } {
+    if depth > 96 { return v.clone() }
+    if v is .Map { entries } {
+        let ref_rewritten: Option<str> = .None
+        let ref_opt = map_get(v, "$$ref")
+        if ref_opt is .Some(rv) {
+            if rv is .Str { s } {
+                if s.starts_with("http://") || s.starts_with("https://") {
+                    // Remote refs are left untouched.
+                } else if s.starts_with("#") {
+                    let raw: str = s[1..].clone()
+                    if raw.len() == 0 || raw.starts_with("/") {
+                        if is_root {
+                            ref_rewritten = .Some(s.clone())
+                        } else {
+                            ref_rewritten = .Some("#/x-bloodoas-bundle/${ns}${raw}")
+                        }
+                    }
+                } else {
+                    let (file_part, fragment) = split_ref(s)
+                    if file_part.len() > 0 {
+                        let ptr = resolve_external(mut b, dir, file_part, fragment, depth + 1)?
+                        if ptr.len() > 0 {
+                            ref_rewritten = .Some(ptr)
+                        }
+                    }
+                }
+            }
+        }
+        let out_entries: Vec<Entry> = []
+        for e in entries {
+            if e.key == "$$ref" {
+                match ref_rewritten {
+                    .Some(new_ref) => out_entries.push(Entry { key: "$$ref", value: .Str { s: new_ref.clone() } }),
+                    .None => out_entries.push(Entry { key: e.key.clone(), value: e.value.clone() }),
+                }
+            } else {
+                out_entries.push(Entry {
+                    key: e.key.clone(),
+                    value: rewrite_value(mut b, e.value, ns, dir, is_root, depth + 1)?,
+                })
+            }
+        }
+        return .Map { entries: out_entries }
+    }
+    if v is .Seq { items } {
+        let out: Vec<Value> = []
+        for it in items {
+            out.push(rewrite_value(mut b, it, ns, dir, is_root, depth + 1)?)
+        }
+        return .Seq { items: out }
+    }
+    v.clone()
+}
+
+/// Bundle external `$ref` targets into the root document under `x-bloodoas-bundle`.
+pub fn bundle_document(
+    root: Value,
+    root_dir: str,
+    git_ref: str,
+    is_git: bool,
+) -> Value needs { std.sys.Fs, std.sys.Process } fails { CliError, std.sys.IoError, std.Malformed } {
+    let b = Bundle {
+        files_key: [],
+        files_dir: [],
+        files_ns: [],
+        files_root: [],
+        files_done: [],
+        git_ref: git_ref.clone(),
+        is_git,
+    }
+    let root_rewritten = rewrite_value(mut b, root, "", root_dir, true, 0)?
+    let i: u64 = 0
+    while i < b.files_root.len() {
+        if !b.files_done[i] {
+            b.files_done[i] = true
+            let ns = b.files_ns[i].clone()
+            let dir = b.files_dir[i].clone()
+            let raw = b.files_root[i].clone()
+            let rewritten = rewrite_value(mut b, raw, ns, dir, false, 0)?
+            b.files_root[i] = rewritten
+        }
+        i += 1
+    }
+    if b.files_root.len() == 0 { return root_rewritten }
+    let bundle_entries: Vec<Entry> = []
+    for j in 0..b.files_root.len() {
+        bundle_entries.push(Entry { key: b.files_ns[j].clone(), value: b.files_root[j].clone() })
+    }
+    map_set(root_rewritten, "x-bloodoas-bundle", .Map { entries: bundle_entries })
+}

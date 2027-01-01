@@ -37,7 +37,7 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     if cmd == "bless" { return cmd_bless(args)? }
     if cmd == "-h" || cmd == "--help" || cmd == "help" { return print_usage()? }
     if cmd == "-V" || cmd == "--version" {
-        std.sys.Stdio.write_out("bloodoas 0.12.1\n")?
+        std.sys.Stdio.write_out("bloodoas 0.13.0\n")?
         return 0
     }
     fail CliError { message: "unknown command '$cmd' (run `bloodoas --help`)" }
@@ -45,7 +45,7 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
 
 priv fn usage_text() -> str {
     std.text.join([
-        "BloodOAS 0.12.1: catch breaking OpenAPI changes before your clients do.",
+        "BloodOAS 0.13.0: catch breaking OpenAPI changes before your clients do.",
         "",
         "Usage:",
         "  bloodoas check <base> <revision> [--fail-on error|warn|never] [--config FILE] [--bless FILE]",
@@ -70,9 +70,12 @@ priv fn print_usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
 
 priv fn load_spec(path: str) -> Value needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, CliError } {
     let text = read_spec_text(path)?
-    parse_document(text) catch {
+    let parsed = parse_document(text) catch {
         e => fail CliError { message: "${path}: ${e.message}" }
     }
+    if !has_external_ref(text) { return parsed }
+    let origin = spec_origin(path)
+    bundle_document(parsed, origin.dir, origin.git_ref, origin.is_git)?
 }
 
 /// Read a spec from disk, or from git when the argument looks like `<ref>:<path>` and no such
@@ -87,7 +90,7 @@ priv fn read_spec_text(path: str) -> str needs { std.sys.Fs, std.sys.Process } f
     git_show(path)?
 }
 
-priv fn git_show(spec: str) -> str needs { std.sys.Process } fails { CliError } {
+pub fn git_show(spec: str) -> str needs { std.sys.Process } fails { CliError } {
     let cmd = std.sys.command("git")
     cmd.args = ["show", spec.clone()]
     let out = std.sys.Process.run(cmd) catch {

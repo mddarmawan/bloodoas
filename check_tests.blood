@@ -562,3 +562,54 @@ test "identical media specs produce no findings" {
         assert check_specs(old, new).len() == 0
     }
 }
+
+test "external refs and chained files are bundled for rule checks" {
+    provide { std.sys.Host } {
+        let old = load_spec("fixtures/multi/base/openapi.yaml")?
+        let new = load_spec("fixtures/multi/revision/openapi.yaml")?
+        let findings = check_specs(old, new)
+        assert findings.len() == 5
+
+        assert findings[0].rule == "required-request-field-added"
+        assert findings[0].field == "status"
+        assert findings[0].subject == "POST /pets request field 'status' is now required"
+        assert findings[0].pointer == "/x-bloodoas-bundle/f1/components/schemas/NewPet"
+
+        assert findings[1].rule == "response-property-removed"
+        assert findings[1].field == "note"
+        assert findings[1].subject == "POST /pets response 201 property 'note' removed"
+
+        assert findings[2].rule == "property-type-changed"
+        assert findings[2].field == "id"
+        assert findings[2].subject == "POST /pets response 201 property 'id' type changed (string -> integer)"
+        assert findings[2].pointer == "/x-bloodoas-bundle/f2/components/schemas/PetExtra/properties/id"
+
+        assert findings[3].rule == "enum-values-removed"
+        assert findings[3].field == "status"
+        assert findings[3].subject == "POST /pets request property 'status' enum removed values: sold"
+        assert findings[4].rule == "enum-values-removed"
+        assert findings[4].response_code == "201"
+    }
+}
+
+test "fix repairs bundled external-ref findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = load_spec("fixtures/multi/base/openapi.yaml")?
+        let new = load_spec("fixtures/multi/revision/openapi.yaml")?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 5
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        assert text.contains("x-bloodoas-bundle:")
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+        let pet = pointer_get(reparsed, "/x-bloodoas-bundle/f1/components/schemas/Pet") ?? .Null
+        let pet_props = map_get(pet, "properties") ?? .Null
+        assert map_has(pet_props, "note")
+        let extra_id = pointer_get(reparsed, "/x-bloodoas-bundle/f2/components/schemas/PetExtra/properties/id") ?? .Null
+        assert map_get(extra_id, "type") == .Some(.Str { s: "string" })
+        let req = pointer_get(reparsed, "/x-bloodoas-bundle/f1/components/schemas/NewPet/required") ?? .Null
+        let names = string_list(req)
+        assert names.len() == 1 && names[0] == "name"
+    }
+}

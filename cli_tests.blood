@@ -293,3 +293,16 @@ test "default_artifact_uri strips git ref prefixes" {
         assert default_artifact_uri("/rev.yaml") == "/rev.yaml"
     }
 }
+
+test "load_spec bundles external refs from files and git refs" {
+    provide { std.sys.Host } {
+        let base = load_spec("fixtures/multi/base/openapi.yaml")?
+        let rev = load_spec("fixtures/multi/revision/openapi.yaml")?
+        assert check_specs(base, rev).len() == 5
+        let base_git = load_spec("HEAD:fixtures/multi/base/openapi.yaml")?
+        let rev_git = load_spec("HEAD:fixtures/multi/revision/openapi.yaml")?
+        assert check_specs(base_git, rev_git).len() == 5
+        let mixed = load_spec("HEAD:fixtures/multi/base/openapi.yaml")?
+        assert check_specs(mixed, rev).len() == 5
+    }
+}
