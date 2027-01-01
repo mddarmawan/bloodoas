@@ -112,14 +112,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "blood --version failed ($LASTEXITCODE)" }
       - name: Build
         if: runner.os != 'Windows'
-        run: blood build --target ${{ matrix.target }} -o ${{ matrix.asset }}
+        run: blood build --opt s --target ${{ matrix.target }} -o ${{ matrix.asset }}
       - name: Build (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           BLOOD_CPU: generic
         run: |
-          blood build --target ${{ matrix.target }} -o ${{ matrix.asset }}
+          blood build --opt s --target ${{ matrix.target }} -o ${{ matrix.asset }}
           if ($LASTEXITCODE -ne 0) { throw "blood build failed ($LASTEXITCODE)" }
       - name: Smoke test (Windows)
         if: runner.os == 'Windows'
