@@ -1,19 +1,30 @@
 This is a Blood package (`package.blood` + `.blood` files).
 
 Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
-Run `blood check`, `blood lint` and `blood test` after edits.
+Run `blood check`, `blood lint` and `blood test` after edits. `blood test` runs the sibling `*_tests.blood` files.
 
 Layout:
 - `value.blood`: document model, YAML/JSON parsing (via `yaml`) and emission.
 - `pointer.blood`: JSON Pointer helpers and local `$ref` resolution.
-- `schema.blood`: request/response schema discovery for operations.
-- `rules.blood`: rule metadata, severities, findings.
+- `bundle.blood`: external `$ref` bundling into the `x-bloodoas-bundle` map.
+- `schema.blood`: request/response schema discovery, `allOf` property and parameter helpers, common-operation matching.
+- `rules.blood`: rule catalog, severities, findings.
 - `policy.blood`: `bloodoas.yaml` parsing.
+- `bless.blood`: `bloodoas.bless.yaml` parsing, expiry checks and finding filtering.
 - `check.blood`: rule checks and the auto-fix engine.
-- `format.blood`: text and JSON output.
-- `cli.blood`: argument parsing and the `main` entry.
-- `wasm.blood`: string-in/string-out entry for a future WASM/npm build.
-- `fixtures/`: Petstore and Users base/broken/clean OpenAPI specs used by tests and demos.
-- `bench/`: benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `results.md`).
-- `npm/`: `bloodoas` npm package (WASM core, JS API, CLI); rebuild with `scripts/build-wasm.sh`.
+- `format.blood`: text, JSON, SARIF, GitHub annotation and Markdown output.
+- `cli.blood`: argument parsing, file and git-ref spec loading, and the `main` entry.
+- `wasm.blood`: buffer-based `@export` functions for the npm/WASM build.
+- `*_tests.blood`: module-aligned tests (value, pointer, bless, check, cli, wasm).
+- `fixtures/`: Petstore, Users, Accounts, Billing, Composed, Rename, Shipping, Media and Multi specs.
+- `bench/`: benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`).
+- `npm/`: `bloodoas` npm package (WASM core, JS API, CLI, TypeScript types); rebuild wasm with `scripts/build-wasm.sh`.
+- `docs/`: benchmark method, stat SVG sources (`pictures/`) and the browser playground (`playground.html`, `bloodoas.wasm`).
 - `install.sh`: curl installer with SHA-256 verification.
+- `.github/workflows/`: `ci.yml`, `release.yml` (binaries, npm tarball, OIDC npm publish), `bench.yml`.
+
+Commands:
+- `blood check`, `blood lint`, `blood test`
+- `blood build -o bloodoas`
+- `cd npm && npm test`
+- `./bench/run.sh && python3 bench/make_stats.py`
