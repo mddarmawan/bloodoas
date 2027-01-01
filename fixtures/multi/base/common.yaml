@@ -1,0 +1,15 @@
+components:
+  schemas:
+    NewPet:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [available, sold]
+    Pet:
+      allOf:
+        - $ref: '#/components/schemas/NewPet'
+        - $ref: './more/extra.yaml#/components/schemas/PetExtra'

@@ -1,0 +1,21 @@
+openapi: 3.0.3
+info:
+  title: Multi
+  version: 1.0.0
+paths:
+  /pets:
+    post:
+      summary: Create a pet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/components/schemas/NewPet'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Pet'
