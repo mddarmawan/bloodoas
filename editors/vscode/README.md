@@ -11,7 +11,7 @@ git refs or policy files, so it cannot back the extension.
 ## Requirements
 
 - VS Code 1.85 or newer.
-- The native BloodOAS 0.20.0 (or compatible) executable on `PATH`, or `bloodoas.path` set to its
+- The native BloodOAS 0.21.0 (or compatible) executable on `PATH`, or `bloodoas.path` set to its
   absolute path. Build it from a checkout with `blood build -o bloodoas` or install a release
   binary from the BloodOAS repository.
 - `git` on `PATH`.
@@ -31,7 +31,7 @@ trigger a check.
 ```sh
 cd editors/vscode
 npm run package:vsix
-code --install-extension bloodoas-vscode-0.20.0.vsix
+code --install-extension bloodoas-vscode-0.21.0.vsix
 ```
 
 `npm run package:vsix` runs `npx --yes @vscode/vsce package --no-dependencies` and writes the

@@ -3,7 +3,7 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export const version = "0.20.0";
+export const version = "0.21.0";
 
 export class BloodOAS {
   constructor(exports) {
