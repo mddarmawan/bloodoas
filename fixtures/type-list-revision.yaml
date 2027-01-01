@@ -1,0 +1,68 @@
+openapi: 3.1.0
+info:
+  title: Type lists
+  version: 1.1.0
+paths:
+  /notes:
+    post:
+      summary: Create note
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            type: [string]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: [string]
+              enum: [public, private]
+      responses:
+        '204':
+          description: Created
+  /items:
+    post:
+      summary: Create item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                value:
+                  type: [string]
+                tags:
+                  type: array
+                  items:
+                    type: [string]
+      responses:
+        '201':
+          description: Created
+    get:
+      summary: List items
+      responses:
+        '200':
+          description: Items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: [string, number]
+                  payload:
+                    type: array
+                    items:
+                      type: [string, integer]
+  /value:
+    get:
+      summary: Current value
+      responses:
+        '200':
+          description: Value
+          content:
+            application/json:
+              schema:
+                type: [string, number]

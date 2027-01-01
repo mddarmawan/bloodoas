@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 58
+    assert all.len() == 66
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -2416,7 +2416,7 @@ test "body rules ignore safe direction changes" {
 
 test "every rule has populated explain metadata" {
     let all = rules()
-    assert all.len() == 58
+    assert all.len() == 66
     for r in all {
         assert r.id.len() > 0
         assert r.title.len() > 0
@@ -2532,4 +2532,251 @@ test "nested response additionalProperties widening and multiple union additions
     assert map_get(meta, "additionalProperties") == .Some(.Bool { b: false })
     let one_of = pointer_get(reparsed, "/paths/~1u/get/responses/200/content/application~1json/schema/oneOf") ?? .Null
     assert seq_count(one_of) == 1
+}
+
+test "parameter object revision trips object parameter property rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/param-object-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/param-object-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 8
+
+        assert findings[0].rule == "parameter-property-required-added"
+        assert findings[0].field == "status"
+        assert findings[0].subject == "GET /search parameter 'filter' (query) property 'status' is now required"
+        assert findings[1].rule == "parameter-property-removed"
+        assert findings[1].field == "sort"
+        assert findings[1].subject == "GET /search parameter 'filter' (query) property 'sort' removed"
+        assert findings[2].rule == "parameter-property-type-changed"
+        assert findings[2].field == "limit"
+        assert findings[2].subject == "GET /search parameter 'filter' (query) property 'limit' type changed (integer -> string)"
+        assert findings[3].rule == "parameter-property-type-changed"
+        assert findings[3].field == "region"
+        assert findings[3].subject == "GET /search parameter 'X-Filter' (header) property 'region' type changed (string -> integer)"
+        assert findings[4].rule == "parameter-property-enum-values-removed"
+        assert findings[4].field == "status"
+        assert findings[4].subject == "GET /search parameter 'filter' (query) property 'status' enum removed values: closed, pending"
+        assert findings[5].rule == "parameter-property-enum-values-removed"
+        assert findings[5].field == "mode"
+        assert findings[5].subject == "GET /search parameter 'X-Filter' (header) property 'mode' enum removed values: full"
+        assert findings[6].rule == "parameter-property-nullable-changed"
+        assert findings[6].field == "status"
+        assert findings[6].subject == "GET /search parameter 'filter' (query) property 'status' is no longer nullable"
+        assert findings[7].rule == "parameter-property-nullable-changed"
+        assert findings[7].field == "cursor"
+        assert findings[7].subject == "GET /search parameter 'prefs' (cookie) property 'cursor' is no longer nullable"
+    }
+}
+
+test "fix repairs parameter object property findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/param-object-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/param-object-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 8
+        assert check_specs(old, result.fixed).len() == 0
+        let reparsed = parse_document(yaml_emit(result.fixed))?
+        assert check_specs(old, reparsed).len() == 0
+
+        let filter = pointer_get(reparsed, "/paths/~1search/get/parameters/0/schema") ?? .Null
+        let filter_req = map_get(filter, "required") ?? .Null
+        assert seq_count(filter_req) == 0
+        let filter_props = map_get(filter, "properties") ?? .Null
+        assert map_has(filter_props, "sort")
+        let limit = map_get(filter_props, "limit") ?? .Null
+        assert map_get(limit, "type") == .Some(.Str { s: "integer" })
+        let status = map_get(filter_props, "status") ?? .Null
+        assert map_get(status, "nullable") == .Some(.Bool { b: true })
+        let status_enum = enum_items(map_get(status, "enum") ?? .Null)
+        assert status_enum.len() == 3
+        assert enum_has(status_enum, .Str { s: "closed" })
+        assert enum_has(status_enum, .Str { s: "pending" })
+
+        let header = pointer_get(reparsed, "/paths/~1search/get/parameters/1/schema") ?? .Null
+        let header_props = map_get(header, "properties") ?? .Null
+        let mode = map_get(header_props, "mode") ?? .Null
+        assert enum_items(map_get(mode, "enum") ?? .Null).len() == 2
+        let header_region = map_get(header_props, "region") ?? .Null
+        assert map_get(header_region, "type") == .Some(.Str { s: "string" })
+
+        let prefs = pointer_get(reparsed, "/paths/~1search/get/parameters/2/schema") ?? .Null
+        let prefs_props = map_get(prefs, "properties") ?? .Null
+        let cursor = map_get(prefs_props, "cursor") ?? .Null
+        assert map_get(cursor, "nullable") == .Some(.Bool { b: true })
+    }
+}
+
+test "identical parameter object specs produce no findings" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/param-object-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/param-object-base.yaml")?)?
+        assert check_specs(old, new).len() == 0
+    }
+}
+
+test "type list revision trips narrowed, widened and request enum rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/type-list-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/type-list-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 8
+
+        assert findings[0].rule == "type-list-narrowed"
+        assert findings[0].field == "filter"
+        assert findings[0].subject == "POST /notes parameter 'filter' (query) type list narrowed (string | number -> string)"
+        assert findings[1].rule == "type-list-narrowed"
+        assert findings[1].subject == "POST /notes request schema type list narrowed (string | number -> string)"
+        assert findings[2].rule == "request-body-enum-added"
+        assert findings[2].subject == "POST /notes request schema enum restriction added: public, private"
+        assert findings[3].rule == "type-list-widened"
+        assert findings[3].response_code == "200"
+        assert findings[3].subject == "GET /value response 200 schema type list widened (string -> string | number)"
+        assert findings[4].rule == "type-list-narrowed"
+        assert findings[4].subject == "POST /items request property 'value' type list narrowed (string | integer -> string)"
+        assert findings[5].rule == "type-list-narrowed"
+        assert findings[5].subject == "POST /items request property 'tags[]' type list narrowed (string | boolean -> string)"
+        assert findings[6].rule == "type-list-widened"
+        assert findings[6].subject == "GET /items response 200 property 'result' type list widened (string -> string | number)"
+        assert findings[7].rule == "type-list-widened"
+        assert findings[7].subject == "GET /items response 200 property 'payload[]' type list widened (string -> string | integer)"
+    }
+}
+
+test "fix repairs type list and request enum findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/type-list-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/type-list-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 8
+        assert check_specs(old, result.fixed).len() == 0
+        let reparsed = parse_document(yaml_emit(result.fixed))?
+        assert check_specs(old, reparsed).len() == 0
+
+        let filter = pointer_get(reparsed, "/paths/~1notes/post/parameters/0/schema") ?? .Null
+        assert string_list(map_get(filter, "type") ?? .Null).len() == 2
+        let notes = pointer_get(reparsed, "/paths/~1notes/post/requestBody/content/application~1json/schema") ?? .Null
+        assert string_list(map_get(notes, "type") ?? .Null).len() == 2
+        assert map_has(notes, "enum") == false
+        let value = pointer_get(reparsed, "/paths/~1items/post/requestBody/content/application~1json/schema/properties/value") ?? .Null
+        assert string_list(map_get(value, "type") ?? .Null).len() == 2
+        let tag_items = pointer_get(reparsed, "/paths/~1items/post/requestBody/content/application~1json/schema/properties/tags/items") ?? .Null
+        assert string_list(map_get(tag_items, "type") ?? .Null).len() == 2
+        let result_prop = pointer_get(reparsed, "/paths/~1items/get/responses/200/content/application~1json/schema/properties/result") ?? .Null
+        assert string_list(map_get(result_prop, "type") ?? .Null).len() == 1
+        let payload_items = pointer_get(reparsed, "/paths/~1items/get/responses/200/content/application~1json/schema/properties/payload/items") ?? .Null
+        assert string_list(map_get(payload_items, "type") ?? .Null).len() == 1
+        let root_value = pointer_get(reparsed, "/paths/~1value/get/responses/200/content/application~1json/schema") ?? .Null
+        assert string_list(map_get(root_value, "type") ?? .Null).len() == 1
+    }
+}
+
+test "type list rules ignore null membership and safe directions" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      parameters:",
+        "        - name: q",
+        "          in: query",
+        "          schema:",
+        "            type: [string, \"null\"]",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  narrow: { type: [string, number] }",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: object",
+        "              properties:",
+        "                nullable_prop: { type: [string, \"null\"] }",
+        "                widened: { type: [string] }",
+        "      responses:",
+        "        '204': { description: ok }",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /x:",
+        "    get:",
+        "      parameters:",
+        "        - name: q",
+        "          in: query",
+        "          schema:",
+        "            type: [string]",
+        "      responses:",
+        "        '200':",
+        "          description: ok",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: object",
+        "                properties:",
+        "                  narrow: { type: [string] }",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: object",
+        "              properties:",
+        "                nullable_prop: { type: [string] }",
+        "                widened: { type: [string, number] }",
+        "      responses:",
+        "        '204': { description: ok }",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 2
+    for f in findings {
+        assert f.rule != "type-list-narrowed"
+        assert f.rule != "type-list-widened"
+    }
+    assert findings[0].rule == "nullable-changed"
+    assert findings[1].rule == "parameter-nullable-changed"
+}
+
+test "request body enum added covers array item roots and fixes clean" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /tags:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: array",
+        "              items: { type: string }",
+        "      responses:",
+        "        '204': { description: ok }",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /tags:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: array",
+        "              items: { type: string, enum: [a, b] }",
+        "      responses:",
+        "        '204': { description: ok }",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 1
+    assert findings[0].rule == "request-body-enum-added"
+    assert findings[0].subject == "POST /tags request schema items enum restriction added: a, b"
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 1
+    assert check_specs(old, result.fixed).len() == 0
+    let reparsed = parse_document(yaml_emit(result.fixed))?
+    assert check_specs(old, reparsed).len() == 0
+    let items = pointer_get(reparsed, "/paths/~1tags/post/requestBody/content/application~1json/schema/items") ?? .Null
+    assert map_has(items, "enum") == false
 }
