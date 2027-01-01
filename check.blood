@@ -142,10 +142,10 @@ priv fn check_operation_removed(old: Value, ops: Vec<OpRef>, mut findings: Vec<F
 
 priv fn check_response_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     for op in ops {
-        let old_op = op_in(old, op.old_path, op.method)
-        let new_op = op_in(new, op.path, op.method)
-        let old_responses = map_get(old_op, "responses") ?? .Null
-        let new_responses = map_get(new_op, "responses") ?? .Null
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
+        let old_responses = map_lookup(old_op, "responses") ?? .Null
+        let new_responses = map_lookup(new_op, "responses") ?? .Null
         if old_responses is .Map { entries } {
             for r in entries {
                 if r.key.starts_with("x-") { continue }
@@ -253,10 +253,10 @@ priv fn check_type_changed_pair(
             let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
-            let old_type = str_or_empty(map_get(old_node, "type") ?? .Null)
-            let new_type = str_or_empty(map_get(new_node, "type") ?? .Null)
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
+            let old_type = str_or_empty(map_lookup(old_node, "type") ?? .Null)
+            let new_type = str_or_empty(map_lookup(new_node, "type") ?? .Null)
             if old_type.len() == 0 || new_type.len() == 0 || old_type == new_type {
                 continue
             }
@@ -290,10 +290,6 @@ priv fn str_or_empty(v: Value) -> str {
 priv fn field_display(prefix: str, name: str) -> str {
     if prefix.len() == 0 { return name.clone() }
     "${prefix}.${name}"
-}
-
-priv fn op_in(spec: Value, path: str, method: str) -> Value {
-    pointer_get(spec, operation_pointer(path, method)) ?? .Null
 }
 
 // ---------------------------------------------------------------------------
@@ -626,8 +622,8 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 action: "restored removed header enum values from the base spec",
             })
         } else if f.rule == "operation-id-changed" {
-            let old_op = op_in(old, f.old_path, f.method)
-            let old_id = str_or_empty(map_get(old_op, "operationId") ?? .Null)
+            let old_op = operation_view(old, f.old_path, f.method) ?? .Null
+            let old_id = str_or_empty(map_lookup(old_op, "operationId") ?? .Null)
             let next = if old_id.len() == 0 {
                 remove_operation_field(fixed, f.path, f.method, "operationId")
             } else {
@@ -726,15 +722,15 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
 }
 
 priv fn restore_operation(old: Value, move cur: Value, path: str, method: str) -> Value {
-    let old_paths = map_get(old, "paths") ?? .Null
-    let old_item = map_get(old_paths, path) ?? .Null
-    let old_op = map_get(old_item, method) ?? .Null
+    let old_paths = map_lookup(old, "paths") ?? .Null
+    let old_item = map_lookup(old_paths, path) ?? .Null
+    let old_op = map_lookup(old_item, method) ?? .Null
     if !(old_op is .Map { .. }) { return cur }
-    let cur_paths = map_get(cur, "paths") ?? .Map { entries: [] }
-    let existing = map_get(cur_paths, path)
+    let cur_paths = map_lookup(cur, "paths") ?? .Map { entries: [] }
+    let existing = map_lookup(cur_paths, path)
     let new_item = match existing {
-        .Some(item) => restore_into_item(old_item, old_op, item.clone(), method),
-        .None => old_item.clone(),
+        .Some(item) => restore_into_item(old_item, old_op.to_owned(), item.to_owned(), method),
+        .None => old_item.to_owned(),
     }
     let cur_paths2 = map_set(cur_paths, path, new_item)
     map_set(cur, "paths", cur_paths2)
@@ -743,22 +739,22 @@ priv fn restore_operation(old: Value, move cur: Value, path: str, method: str) -
 priv fn restore_into_item(old_item: Value, old_op: Value, move item: Value, method: str) -> Value {
     let item1 = if map_has(item, method) { item } else { map_set(item, method, old_op.clone()) }
     if !map_has(item1, "parameters") && map_has(old_item, "parameters") {
-        let params = map_get(old_item, "parameters") ?? .Null
-        return map_set(item1, "parameters", params)
+        let params = map_lookup(old_item, "parameters") ?? .Null
+        return map_set(item1, "parameters", params.to_owned())
     }
     item1
 }
 
 priv fn restore_response(old: Value, move cur: Value, f: Finding) -> Value {
-    let old_op = op_in(old, f.old_path, f.method)
-    let old_responses = map_get(old_op, "responses") ?? .Null
-    let old_response = map_get(old_responses, f.response_code) ?? .Null
+    let old_op = operation_view(old, f.old_path, f.method) ?? .Null
+    let old_responses = map_lookup(old_op, "responses") ?? .Null
+    let old_response = map_lookup(old_responses, f.response_code) ?? .Null
     if old_response is .Null { return cur }
-    let cur_paths = map_get(cur, "paths") ?? .Map { entries: [] }
-    let cur_item = map_get(cur_paths, f.path) ?? .Map { entries: [] }
-    let cur_op = map_get(cur_item, f.method) ?? .Map { entries: [] }
-    let cur_responses = map_get(cur_op, "responses") ?? .Map { entries: [] }
-    let cur_responses2 = map_set(cur_responses, f.response_code, old_response)
+    let cur_paths = map_lookup(cur, "paths") ?? .Map { entries: [] }
+    let cur_item = map_lookup(cur_paths, f.path) ?? .Map { entries: [] }
+    let cur_op = map_lookup(cur_item, f.method) ?? .Map { entries: [] }
+    let cur_responses = map_lookup(cur_op, "responses") ?? .Map { entries: [] }
+    let cur_responses2 = map_set(cur_responses, f.response_code, old_response.to_owned())
     let cur_op2 = map_set(cur_op, "responses", cur_responses2)
     let cur_item2 = map_set(cur_item, f.method, cur_op2)
     let cur_paths2 = map_set(cur_paths, f.path, cur_item2)
@@ -766,10 +762,10 @@ priv fn restore_response(old: Value, move cur: Value, f: Finding) -> Value {
 }
 
 priv fn fix_required_field_added(move cur: Value, pointer: str, field: str) -> Value {
-    let schema_opt = pointer_get(cur, pointer)
+    let schema_opt = pointer_view(cur, pointer)
     if schema_opt is .None { return cur }
     let schema = schema_opt ?? .Null
-    let req = string_list(map_get(schema, "required") ?? .Null)
+    let req = string_list(map_lookup(schema, "required") ?? .Null)
     let kept: Vec<Value> = []
     for r in req {
         if r == field { continue }
@@ -793,10 +789,10 @@ priv fn fix_response_property_removed(
     } else {
         return cur
     }
-    let new_opt = pointer_get(cur, new_ptr)
+    let new_opt = pointer_view(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_schema = new_opt ?? .Null
-    let new_props = map_get(new_schema, "properties") ?? .Map { entries: [] }
+    let new_props = map_lookup(new_schema, "properties") ?? .Map { entries: [] }
     let new_props2 = map_set(new_props, field, old_prop)
     let new_schema1 = map_set(new_schema, "properties", new_props2)
     let old_req = effective_required(old, old_ptr)
@@ -806,7 +802,7 @@ priv fn fix_response_property_removed(
             new_schema1
         } else {
             let req_vals: Vec<Value> = []
-            let existing = string_list(map_get(new_schema1, "required") ?? .Null)
+            let existing = string_list(map_lookup(new_schema1, "required") ?? .Null)
             for r in existing { req_vals.push(.Str { s: r.clone() }) }
             req_vals.push(.Str { s: field.clone() })
             map_set(new_schema1, "required", .Seq { items: req_vals })
@@ -818,8 +814,8 @@ priv fn fix_response_property_removed(
 }
 
 priv fn fix_property_type_changed(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
-    let old_type_opt = map_get(old_node, "type")
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let old_type_opt = map_lookup(old_node, "type")
     let old_type = match old_type_opt {
         .Some(v) => match v {
             .Str { s } => s.clone(),
@@ -827,7 +823,7 @@ priv fn fix_property_type_changed(old: Value, move cur: Value, old_ptr: str, new
         },
         .None => return cur,
     }
-    let new_node_opt = pointer_get(cur, new_ptr)
+    let new_node_opt = pointer_view(cur, new_ptr)
     if new_node_opt is .None { return cur }
     let new_node = new_node_opt ?? .Null
     let new_node2 = map_set(new_node, "type", .Str { s: old_type })
@@ -918,10 +914,10 @@ priv fn check_enum_pair(
             let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
-            let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
-            let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
+            let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
+            let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
             if old_enum.len() == 0 || new_enum.len() == 0 { continue }
             let missing: Vec<Value> = []
             for v in old_enum {
@@ -954,7 +950,7 @@ priv fn check_enum_pair(
 }
 
 priv fn fix_parameter_required_added(move cur: Value, pointer: str) -> Value {
-    let opt = pointer_get(cur, pointer)
+    let opt = pointer_view(cur, pointer)
     if opt is .None { return cur }
     let param = opt ?? .Null
     let updated = map_set(param, "required", .Bool { b: false })
@@ -962,12 +958,12 @@ priv fn fix_parameter_required_added(move cur: Value, pointer: str) -> Value {
 }
 
 priv fn fix_enum_values_removed(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
-    let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
-    let new_opt = pointer_get(cur, new_ptr)
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
+    let new_opt = pointer_view(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
-    let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
+    let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
     let missing: Vec<Value> = []
     for v in old_enum {
         if !enum_has(new_enum, v) { missing.push(v.clone()) }
@@ -1036,7 +1032,7 @@ priv fn fix_parameter_removed(old: Value, move cur: Value, old_ptr: str, path: s
     if old_param_opt is .None { return cur }
     let old_param = old_param_opt ?? .Null
     let list_ptr = "${operation_pointer(path, method)}/parameters"
-    let list_opt = pointer_get(cur, list_ptr)
+    let list_opt = pointer_view(cur, list_ptr)
     let new_list: Vec<Value> = []
     if list_opt is .Some(existing) {
         if existing is .Seq { items } {
@@ -1050,14 +1046,14 @@ priv fn fix_parameter_removed(old: Value, move cur: Value, old_ptr: str, path: s
 }
 
 priv fn allows_null(node: Value) -> bool {
-    match map_get(node, "nullable") {
+    match map_lookup(node, "nullable") {
         .Some(nv) => match nv {
             .Bool { b } => if b { return true },
             _ => {},
         },
         .None => {},
     }
-    match map_get(node, "type") {
+    match map_lookup(node, "type") {
         .Some(tv) => match tv {
             .Seq { items } => {
                 for it in items {
@@ -1093,8 +1089,8 @@ priv fn check_nullable_pair(
             let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
             if allows_null(old_node) && !allows_null(new_node) {
                 let verb = method_upper(op.method)
                 let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
@@ -1118,11 +1114,11 @@ priv fn check_nullable_pair(
 }
 
 priv fn fix_nullable_changed(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
-    let new_opt = pointer_get(cur, new_ptr)
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let new_opt = pointer_view(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
-    let nullable_opt = map_get(old_node, "nullable")
+    let nullable_opt = map_lookup(old_node, "nullable")
     if nullable_opt is .Some(nv) {
         match nv {
             .Bool { b } => {
@@ -1134,9 +1130,9 @@ priv fn fix_nullable_changed(old: Value, move cur: Value, old_ptr: str, new_ptr:
             _ => {},
         }
     }
-    let old_type_opt = map_get(old_node, "type")
+    let old_type_opt = map_lookup(old_node, "type")
     if old_type_opt is .Some(tv) {
-        let updated = map_set(new_node, "type", tv.clone())
+        let updated = map_set(new_node, "type", tv.to_owned())
         return pointer_set(cur, new_ptr, updated)
     }
     cur
@@ -1194,7 +1190,7 @@ priv fn schema_use_at(base: SchemaUse, pointer: str) -> SchemaUse {
 }
 
 priv fn is_object_like(spec: Value, ptr: str) -> bool {
-    let node_opt = pointer_get(spec, ptr)
+    let node_opt = pointer_view(spec, ptr)
     if node_opt is .None { return false }
     let node = node_opt ?? .Null
     if !(node is .Map { .. }) { return false }
@@ -1202,7 +1198,7 @@ priv fn is_object_like(spec: Value, ptr: str) -> bool {
         map_has(node, "oneOf") || map_has(node, "anyOf") {
         return true
     }
-    match map_get(node, "type") {
+    match map_lookup(node, "type") {
         .Some(tv) => match tv {
             .Str { s } => s == "object",
             _ => false,
@@ -1218,7 +1214,7 @@ priv fn is_structured(spec: Value, ptr: str) -> bool {
 }
 
 priv fn union_branches(spec: Value, schema_ptr: str) -> UnionBranches {
-    let node_opt = pointer_get(spec, schema_ptr)
+    let node_opt = pointer_view(spec, schema_ptr)
     if node_opt is .None {
         return UnionBranches { keyword: "", pointer: "", branches: [] }
     }
@@ -1238,12 +1234,12 @@ priv fn union_branches(spec: Value, schema_ptr: str) -> UnionBranches {
 priv fn union_entry(spec: Value, schema_ptr: str, keyword: str) -> UnionBranches {
     let array_ptr = "${schema_ptr}/${keyword}"
     let branches: Vec<str> = []
-    let arr_opt = pointer_get(spec, array_ptr)
+    let arr_opt = pointer_view(spec, array_ptr)
     if arr_opt is .Some(arr) {
         if arr is .Seq { items } {
             for i in 0..items.len() {
                 let raw = "${array_ptr}/${i}"
-                let resolved = resolve_pointer(spec, raw) ?? raw.clone()
+                let resolved = resolve_pointer_view(spec, raw) ?? raw.clone()
                 branches.push(resolved)
             }
         }
@@ -1252,11 +1248,11 @@ priv fn union_entry(spec: Value, schema_ptr: str, keyword: str) -> UnionBranches
 }
 
 priv fn union_discriminator_property(spec: Value, schema_ptr: str) -> str {
-    let node = pointer_get(spec, schema_ptr) ?? .Null
+    let node = pointer_view(spec, schema_ptr) ?? .Null
     if !(node is .Map { .. }) { return "" }
-    let disc = map_get(node, "discriminator") ?? .Null
+    let disc = map_lookup(node, "discriminator") ?? .Null
     if !(disc is .Map { .. }) { return "" }
-    let prop_opt = map_get(disc, "propertyName")
+    let prop_opt = map_lookup(disc, "propertyName")
     match prop_opt {
         .Some(v) => match v {
             .Str { s } => s.clone(),
@@ -1270,13 +1266,13 @@ priv fn branch_disc_value(spec: Value, schema_ptr: str, prop_name: str) -> Optio
     let props = effective_properties(spec, schema_ptr)
     let found = find_prop(props, prop_name)
     if found is .Some(p) {
-        let node = pointer_get(spec, p.pointer) ?? .Null
-        let const_opt = map_get(node, "const")
+        let node = pointer_view(spec, p.pointer) ?? .Null
+        let const_opt = map_lookup(node, "const")
         if const_opt is .Some(cv) {
             let text = enum_label(cv)
             if text.len() > 0 { return .Some(text) }
         }
-        let items = enum_items(map_get(node, "enum") ?? .Null)
+        let items = enum_items(map_lookup(node, "enum") ?? .Null)
         if items.len() == 1 {
             let text = enum_label(items[0].clone())
             if text.len() > 0 { return .Some(text) }
@@ -1400,8 +1396,8 @@ priv fn req_names(list: Vec<ReqUse>) -> Vec<str> {
 }
 
 priv fn field_equal(old_node: Value, new_node: Value, key: str) -> bool {
-    let a = map_get(old_node, key)
-    let b = map_get(new_node, key)
+    let a = map_lookup(old_node, key)
+    let b = map_lookup(new_node, key)
     match a {
         .Some(av) => match b {
             .Some(bv) => av == bv,
@@ -1446,6 +1442,10 @@ priv fn schema_equal(
     refs_stable: bool,
     mut memo: std.Map<str, bool>,
 ) -> bool {
+    if refs_stable && old_ptr == new_ptr &&
+        (old_ptr.starts_with("/components/") || old_ptr.starts_with("/x-bloodoas-bundle/")) {
+        return true
+    }
     let key = "${old_ptr}|${new_ptr}"
     let cached = memo.lookup(key)
     if cached is .Some(v) { return v }
@@ -1467,20 +1467,26 @@ priv fn schema_equal_nodes(
     refs_stable: bool,
     mut memo: std.Map<str, bool>,
 ) -> bool {
-    let old_opt = pointer_get(old, old_ptr)
-    let new_opt = pointer_get(new, new_ptr)
+    let old_opt = pointer_view(old, old_ptr)
+    let new_opt = pointer_view(new, new_ptr)
     if old_opt is .None {
         return new_opt is .None
     }
     if new_opt is .None { return false }
-    let old_node = old_opt ?? .Null
-    let new_node = new_opt ?? .Null
+    let old_node = match old_opt {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let new_node = match new_opt {
+        .Some(v) => v,
+        .None => return false,
+    }
     if !(old_node is .Map { .. }) || !(new_node is .Map { .. }) {
         return old_node == new_node
     }
     if refs_stable && old_node == new_node { return true }
     if !schema_fields_equal(old_node, new_node) { return false }
-    if !lists_equivalent(req_names(effective_required(old, old_ptr)), req_names(effective_required(new, new_ptr))) {
+    if !lists_equivalent(req_names(effective_required_at(old, old_ptr, old_node)), req_names(effective_required_at(new, new_ptr, new_node))) {
         return false
     }
     let old_items_opt = items_schema_ptr(old, old_ptr)
@@ -1507,8 +1513,8 @@ priv fn schema_equal_nodes(
             }
         }
     }
-    let old_props = effective_properties(old, old_ptr)
-    let new_props = effective_properties(new, new_ptr)
+    let old_props = effective_properties_at(old, old_ptr, old_node)
+    let new_props = effective_properties_at(new, new_ptr, new_node)
     if old_props.len() != new_props.len() { return false }
     for pe in old_props {
         let found = find_prop(new_props, pe.name)
@@ -1751,16 +1757,31 @@ priv fn other_location(params: Vec<ParamUse>, name: str, location: str) -> Optio
 
 priv fn check_request_body_required_added(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     for op in ops {
-        let old_rb_ptr = "${operation_pointer(op.old_path, op.method)}/requestBody"
-        let old_rb_resolved = resolve_pointer(old, old_rb_ptr) ?? old_rb_ptr.clone()
-        let old_rb = pointer_get(old, old_rb_resolved) ?? .Null
-        let old_required = if old_rb is .Map { .. } { bool_field(old_rb, "required") } else { false }
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let old_rb_raw = "${operation_pointer(op.old_path, op.method)}/requestBody"
+        let old_rb_opt: Option<view Value> = if map_lookup(old_op, "requestBody") is .Some(rb0) {
+            resolve_ref_node(old, rb0, old_rb_raw)
+        } else { .None }
+        let old_required = if old_rb_opt is .Some(old_rb) {
+            if old_rb is .Map { .. } { bool_field(old_rb, "required") } else { false }
+        } else { false }
         if old_required { continue }
-        let new_rb_ptr = "${operation_pointer(op.path, op.method)}/requestBody"
-        let new_rb_resolved = resolve_pointer(new, new_rb_ptr) ?? new_rb_ptr.clone()
-        let new_rb = pointer_get(new, new_rb_resolved) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
+        let new_rb_raw = "${operation_pointer(op.path, op.method)}/requestBody"
+        let new_rb_opt: Option<view Value> = if map_lookup(new_op, "requestBody") is .Some(rb0) {
+            resolve_ref_node(new, rb0, new_rb_raw)
+        } else { .None }
+        if new_rb_opt is .None { continue }
+        let new_rb = match new_rb_opt {
+            .Some(v) => v,
+            .None => continue,
+        }
         if !(new_rb is .Map { .. }) { continue }
         if !bool_field(new_rb, "required") { continue }
+        let new_rb_ptr = match map_lookup(new_op, "requestBody") {
+            .Some(rb0) => node_ref_ptr(new, rb0, new_rb_raw),
+            .None => new_rb_raw.clone(),
+        }
         let verb = method_upper(op.method)
         let subject = "$verb ${op.path} request body is now required"
         findings.push(Finding {
@@ -1771,7 +1792,7 @@ priv fn check_request_body_required_added(old: Value, new: Value, ops: Vec<OpRef
             method: op.method.clone(),
             response_code: "",
             field: "requestBody",
-            pointer: new_rb_resolved.clone(),
+            pointer: new_rb_ptr.clone(),
             old_pointer: "",
             subject,
             message: "Request body on $verb ${op.path} is required now but was optional or absent before; clients that send no body will fail validation. Run `bloodoas fix` to make it optional again.",
@@ -1780,7 +1801,7 @@ priv fn check_request_body_required_added(old: Value, new: Value, ops: Vec<OpRef
 }
 
 priv fn fix_request_body_required_added(move cur: Value, pointer: str) -> Value {
-    let opt = pointer_get(cur, pointer)
+    let opt = pointer_view(cur, pointer)
     if opt is .None { return cur }
     let rb = opt ?? .Null
     let updated = map_set(rb, "required", .Bool { b: false })
@@ -1789,79 +1810,94 @@ priv fn fix_request_body_required_added(move cur: Value, pointer: str) -> Value 
 
 priv fn check_media_type_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     for op in ops {
-        let old_op = op_in(old, op.old_path, op.method)
-        let new_op = op_in(new, op.path, op.method)
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
         let verb = method_upper(op.method)
+        let old_op_ptr = operation_pointer(op.old_path, op.method)
+        let new_op_ptr = operation_pointer(op.path, op.method)
         // request body media types
-        let old_rb_ptr = resolve_pointer(old, "${operation_pointer(op.old_path, op.method)}/requestBody") ?? ""
-        let new_rb_ptr = resolve_pointer(new, "${operation_pointer(op.path, op.method)}/requestBody") ?? ""
-        if old_rb_ptr.len() > 0 && new_rb_ptr.len() > 0 {
-            let old_rb = pointer_get(old, old_rb_ptr) ?? .Null
-            let new_rb = pointer_get(new, new_rb_ptr) ?? .Null
-            if old_rb is .Map { .. } {
-                if new_rb is .Map { .. } {
-                    let old_content = map_get(old_rb, "content") ?? .Null
-                    let new_content = map_get(new_rb, "content") ?? .Null
-                    if old_content is .Map { entries } {
-                        for me in entries {
-                            if me.key.starts_with("x-") { continue }
-                            if map_has(new_content, me.key) { continue }
-                            let esc = pointer_escape(me.key)
-                            let subject = "$verb ${op.path} request media type '${me.key}' removed"
-                            findings.push(Finding {
-                                rule: "media-type-removed",
-                                severity: .Error,
-                                path: op.path.clone(),
-                                old_path: op.old_path.clone(),
-                                method: op.method.clone(),
-                                response_code: "",
-                                field: me.key.clone(),
-                                pointer: "${new_rb_ptr}/content/${esc}",
-                                old_pointer: "${old_rb_ptr}/content/${esc}",
-                                subject,
-                                message: "Request media type '${me.key}' of $verb ${op.path} was removed; clients that send it will get an unsupported media type error. Run `bloodoas fix` to restore it.",
-                            })
+        if map_lookup(old_op, "requestBody") is .Some(old_rb_entry) {
+            if map_lookup(new_op, "requestBody") is .Some(new_rb_entry) {
+                let old_rb_raw = "${old_op_ptr}/requestBody"
+                let new_rb_raw = "${new_op_ptr}/requestBody"
+                let old_rb_opt = resolve_ref_node(old, old_rb_entry, old_rb_raw)
+                let new_rb_opt = resolve_ref_node(new, new_rb_entry, new_rb_raw)
+                if old_rb_opt is .Some(old_rb) {
+                    if new_rb_opt is .Some(new_rb) {
+                        if old_rb is .Map { .. } && new_rb is .Map { .. } {
+                            let old_rb_ptr = node_ref_ptr(old, old_rb_entry, old_rb_raw)
+                            let new_rb_ptr = node_ref_ptr(new, new_rb_entry, new_rb_raw)
+                            let old_content = map_lookup(old_rb, "content") ?? .Null
+                            let new_content = map_lookup(new_rb, "content") ?? .Null
+                            if old_content is .Map { entries } {
+                                for me in entries {
+                                    if me.key.starts_with("x-") { continue }
+                                    if map_has(new_content, me.key) { continue }
+                                    let esc = pointer_escape(me.key)
+                                    let subject = "$verb ${op.path} request media type '${me.key}' removed"
+                                    findings.push(Finding {
+                                        rule: "media-type-removed",
+                                        severity: .Error,
+                                        path: op.path.clone(),
+                                        old_path: op.old_path.clone(),
+                                        method: op.method.clone(),
+                                        response_code: "",
+                                        field: me.key.clone(),
+                                        pointer: "${new_rb_ptr}/content/${esc}",
+                                        old_pointer: "${old_rb_ptr}/content/${esc}",
+                                        subject,
+                                        message: "Request media type '${me.key}' of $verb ${op.path} was removed; clients that send it will get an unsupported media type error. Run `bloodoas fix` to restore it.",
+                                    })
+                                }
+                            }
                         }
                     }
                 }
             }
         }
         // response media types
-        let old_responses = map_get(old_op, "responses") ?? .Null
-        let new_responses = map_get(new_op, "responses") ?? .Null
+        let old_responses = map_lookup(old_op, "responses") ?? .Null
+        let new_responses = map_lookup(new_op, "responses") ?? .Null
         if old_responses is .Map { entries } {
             for re in entries {
                 if re.key.starts_with("x-") { continue }
-                if !map_has(new_responses, re.key) { continue }
-                let old_resp_raw = "${operation_pointer(op.old_path, op.method)}/responses/${pointer_escape(re.key)}"
-                let new_resp_raw = "${operation_pointer(op.path, op.method)}/responses/${pointer_escape(re.key)}"
-                let old_resp_ptr = resolve_pointer(old, old_resp_raw) ?? old_resp_raw.clone()
-                let new_resp_ptr = resolve_pointer(new, new_resp_raw) ?? new_resp_raw.clone()
-                let old_resp = pointer_get(old, old_resp_ptr) ?? .Null
-                let new_resp = pointer_get(new, new_resp_ptr) ?? .Null
-                if old_resp is .Map { .. } {
-                    if new_resp is .Map { .. } {
-                        let old_content = map_get(old_resp, "content") ?? .Null
-                        let new_content = map_get(new_resp, "content") ?? .Null
-                        if old_content is .Map { entries } {
-                            for me in entries {
-                                if me.key.starts_with("x-") { continue }
-                                if map_has(new_content, me.key) { continue }
-                                let esc = pointer_escape(me.key)
-                                let subject = "$verb ${op.path} response ${re.key} media type '${me.key}' removed"
-                                findings.push(Finding {
-                                    rule: "media-type-removed",
-                                    severity: .Error,
-                                    path: op.path.clone(),
-                                    old_path: op.old_path.clone(),
-                                    method: op.method.clone(),
-                                    response_code: re.key.clone(),
-                                    field: me.key.clone(),
-                                    pointer: "${new_resp_ptr}/content/${esc}",
-                                    old_pointer: "${old_resp_ptr}/content/${esc}",
-                                    subject,
-                                    message: "Response media type '${me.key}' of $verb ${op.path} (${re.key}) was removed; clients that request it will get a different body format or an error. Run `bloodoas fix` to restore it.",
-                                })
+                let new_entry_opt = map_lookup(new_responses, re.key)
+                if new_entry_opt is .None { continue }
+                let new_entry = match new_entry_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
+                let old_resp_raw = "${old_op_ptr}/responses/${pointer_escape(re.key)}"
+                let new_resp_raw = "${new_op_ptr}/responses/${pointer_escape(re.key)}"
+                let old_resp_opt = resolve_ref_node(old, re.value, old_resp_raw)
+                let new_resp_opt = resolve_ref_node(new, new_entry, new_resp_raw)
+                if old_resp_opt is .Some(old_resp) {
+                    if new_resp_opt is .Some(new_resp) {
+                        if old_resp is .Map { .. } && new_resp is .Map { .. } {
+                            let old_resp_ptr = node_ref_ptr(old, re.value, old_resp_raw)
+                            let new_resp_ptr = node_ref_ptr(new, new_entry, new_resp_raw)
+                            let old_content = map_lookup(old_resp, "content") ?? .Null
+                            let new_content = map_lookup(new_resp, "content") ?? .Null
+                            if old_content is .Map { entries } {
+                                for me in entries {
+                                    if me.key.starts_with("x-") { continue }
+                                    if map_has(new_content, me.key) { continue }
+                                    let esc = pointer_escape(me.key)
+                                    let subject = "$verb ${op.path} response ${re.key} media type '${me.key}' removed"
+                                    findings.push(Finding {
+                                        rule: "media-type-removed",
+                                        severity: .Error,
+                                        path: op.path.clone(),
+                                        old_path: op.old_path.clone(),
+                                        method: op.method.clone(),
+                                        response_code: re.key.clone(),
+                                        field: me.key.clone(),
+                                        pointer: "${new_resp_ptr}/content/${esc}",
+                                        old_pointer: "${old_resp_ptr}/content/${esc}",
+                                        subject,
+                                        message: "Response media type '${me.key}' of $verb ${op.path} (${re.key}) was removed; clients that request it will get a different body format or an error. Run `bloodoas fix` to restore it.",
+                                    })
+                                }
                             }
                         }
                     }
@@ -1884,32 +1920,50 @@ priv fn fix_media_type_removed(old: Value, move cur: Value, old_ptr: str, new_pt
 
 priv fn resolved_response_ptr(spec: Value, path: str, method: str, code: str) -> str {
     let raw = "${operation_pointer(path, method)}/responses/${pointer_escape(code)}"
-    resolve_pointer(spec, raw) ?? raw.clone()
+    resolve_pointer_view(spec, raw) ?? raw.clone()
 }
 
 priv fn check_response_header_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     for op in ops {
         let verb = method_upper(op.method)
-        let old_op = op_in(old, op.old_path, op.method)
-        let new_op = op_in(new, op.path, op.method)
-        let old_responses = map_get(old_op, "responses") ?? .Null
-        let new_responses = map_get(new_op, "responses") ?? .Null
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
+        let old_responses = map_lookup(old_op, "responses") ?? .Null
+        let new_responses = map_lookup(new_op, "responses") ?? .Null
+        let old_op_ptr = operation_pointer(op.old_path, op.method)
+        let new_op_ptr = operation_pointer(op.path, op.method)
         if old_responses is .Map { entries } {
             for re in entries {
                 if re.key.starts_with("x-") { continue }
-                if !map_has(new_responses, re.key) { continue }
-                let old_resp_ptr = resolved_response_ptr(old, op.old_path, op.method, re.key)
-                let new_resp_ptr = resolved_response_ptr(new, op.path, op.method, re.key)
-                let old_resp = pointer_get(old, old_resp_ptr) ?? .Null
-                let new_resp = pointer_get(new, new_resp_ptr) ?? .Null
+                let new_entry_opt = map_lookup(new_responses, re.key)
+                if new_entry_opt is .None { continue }
+                let new_entry = match new_entry_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
+                let old_resp_raw = "${old_op_ptr}/responses/${pointer_escape(re.key)}"
+                let new_resp_raw = "${new_op_ptr}/responses/${pointer_escape(re.key)}"
+                let old_resp_opt = resolve_ref_node(old, re.value, old_resp_raw)
+                let new_resp_opt = resolve_ref_node(new, new_entry, new_resp_raw)
+                if old_resp_opt is .None || new_resp_opt is .None { continue }
+                let old_resp = match old_resp_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
+                let new_resp = match new_resp_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
                 if !(old_resp is .Map { .. }) || !(new_resp is .Map { .. }) { continue }
-                let old_headers = map_get(old_resp, "headers") ?? .Null
-                let new_headers = map_get(new_resp, "headers") ?? .Null
+                let old_headers = map_lookup(old_resp, "headers") ?? .Null
+                let new_headers = map_lookup(new_resp, "headers") ?? .Null
                 if old_headers is .Map { entries: hdrs } {
                     for h in hdrs {
                         if h.key.starts_with("x-") { continue }
                         if map_has(new_headers, h.key) { continue }
                         let esc = pointer_escape(h.key)
+                        let old_resp_ptr = node_ref_ptr(old, re.value, old_resp_raw)
+                        let new_resp_ptr = node_ref_ptr(new, new_entry, new_resp_raw)
                         let subject = "$verb ${op.path} response ${re.key} header '${h.key}' removed"
                         findings.push(Finding {
                             rule: "response-header-removed",
@@ -1950,10 +2004,10 @@ priv fn check_format_pair(
             let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
-            let old_fmt = str_or_empty(map_get(old_node, "format") ?? .Null)
-            let new_fmt = str_or_empty(map_get(new_node, "format") ?? .Null)
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
+            let old_fmt = str_or_empty(map_lookup(old_node, "format") ?? .Null)
+            let new_fmt = str_or_empty(map_lookup(new_node, "format") ?? .Null)
             if new_fmt.len() == 0 || old_fmt == new_fmt { continue }
             let old_label = if old_fmt.len() == 0 { "none" } else { old_fmt.clone() }
             let verb = method_upper(op.method)
@@ -1982,9 +2036,9 @@ priv fn check_format_pair(
 }
 
 priv fn fix_property_format_changed(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
-    let old_fmt = str_or_empty(map_get(old_node, "format") ?? .Null)
-    let new_opt = pointer_get(cur, new_ptr)
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let old_fmt = str_or_empty(map_lookup(old_node, "format") ?? .Null)
+    let new_opt = pointer_view(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
     let updated = if old_fmt.len() == 0 {
@@ -2036,10 +2090,10 @@ priv fn eval_response_property_required_removed(
 }
 
 priv fn fix_response_property_required_removed(move cur: Value, pointer: str, field: str) -> Value {
-    let schema_opt = pointer_get(cur, pointer)
+    let schema_opt = pointer_view(cur, pointer)
     if schema_opt is .None { return cur }
     let schema = schema_opt ?? .Null
-    let existing = string_list(map_get(schema, "required") ?? .Null)
+    let existing = string_list(map_lookup(schema, "required") ?? .Null)
     if string_list_has(existing, field) { return cur }
     let req_vals: Vec<Value> = []
     for r in existing {
@@ -2051,22 +2105,22 @@ priv fn fix_response_property_required_removed(move cur: Value, pointer: str, fi
 }
 
 priv fn param_schema_ptr(spec: Value, param_ptr: str) -> Option<str> {
-    let param_opt = pointer_get(spec, param_ptr)
+    let param_opt = pointer_view(spec, param_ptr)
     if param_opt is .None { return .None }
     let param = param_opt ?? .Null
     if !(param is .Map { .. }) { return .None }
     if map_has(param, "schema") {
         let raw = "${param_ptr}/schema"
-        return .Some(resolve_pointer(spec, raw) ?? raw.clone())
+        return .Some(resolve_pointer_view(spec, raw) ?? raw.clone())
     }
     if map_has(param, "content") {
-        let content = map_get(param, "content") ?? .Null
+        let content = map_lookup(param, "content") ?? .Null
         if content is .Map { entries } {
             for e in entries {
                 if e.key.starts_with("x-") { continue }
                 let raw = "${param_ptr}/content/${pointer_escape(e.key)}/schema"
-                let resolved = resolve_pointer(spec, raw) ?? raw.clone()
-                let schema_opt = pointer_get(spec, resolved)
+                let resolved = resolve_pointer_view(spec, raw) ?? raw.clone()
+                let schema_opt = pointer_view(spec, resolved)
                 if schema_opt is .Some(node) {
                     if node is .Map { .. } { return .Some(resolved) }
                 }
@@ -2090,10 +2144,10 @@ priv fn check_parameter_enum_removed(old: Value, new: Value, ops: Vec<OpRef>, mu
                 let new_ptr_opt = param_schema_ptr(new, np.pointer)
                 if old_ptr_opt is .Some(old_ptr) {
                     if new_ptr_opt is .Some(new_ptr) {
-                        let old_node = pointer_get(old, old_ptr) ?? .Null
-                        let new_node = pointer_get(new, new_ptr) ?? .Null
-                        let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
-                        let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
+                        let old_node = pointer_view(old, old_ptr) ?? .Null
+                        let new_node = pointer_view(new, new_ptr) ?? .Null
+                        let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
+                        let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
                         if old_enum.len() == 0 || new_enum.len() == 0 { continue }
                         let missing: Vec<Value> = []
                         for v in old_enum {
@@ -2179,8 +2233,8 @@ priv fn multiple_of_relaxed(old_v: Value, new_v: Value) -> bool {
 }
 
 priv fn pattern_change(old_node: Value, new_node: Value) -> Option<ConstraintChange> {
-    let old_text = str_or_empty(map_get(old_node, "pattern") ?? .Null)
-    let new_text = str_or_empty(map_get(new_node, "pattern") ?? .Null)
+    let old_text = str_or_empty(map_lookup(old_node, "pattern") ?? .Null)
+    let new_text = str_or_empty(map_lookup(new_node, "pattern") ?? .Null)
     if new_text.len() == 0 || old_text == new_text { return .None }
     let old_label = if old_text.len() == 0 { "(unset)" } else { old_text.clone() }
     .Some(ConstraintChange {
@@ -2192,11 +2246,11 @@ priv fn pattern_change(old_node: Value, new_node: Value) -> Option<ConstraintCha
 }
 
 priv fn bound_change(old_node: Value, new_node: Value, key: str, lower: bool) -> Option<ConstraintChange> {
-    let new_v = match map_get(new_node, key) {
+    let new_v = match map_lookup(new_node, key) {
         .Some(v) => v,
         .None => return .None,
     }
-    let old_opt = map_get(old_node, key)
+    let old_opt = map_lookup(old_node, key)
     match old_opt {
         .None => .Some(ConstraintChange {
             key: key.clone(),
@@ -2221,7 +2275,7 @@ priv fn bound_change(old_node: Value, new_node: Value, key: str, lower: bool) ->
             .Some(ConstraintChange {
                 key: key.clone(),
                 had_old: true,
-                old_value: old_v.clone(),
+                old_value: old_v.to_owned(),
                 label: "$key ${constraint_text(old_v)} -> ${constraint_text(new_v)}",
             })
         }
@@ -2229,12 +2283,12 @@ priv fn bound_change(old_node: Value, new_node: Value, key: str, lower: bool) ->
 }
 
 priv fn exclusive_change(old_node: Value, new_node: Value, key: str, lower: bool) -> Option<ConstraintChange> {
-    let new_v = match map_get(new_node, key) {
+    let new_v = match map_lookup(new_node, key) {
         .Some(v) => v,
         .None => return .None,
     }
     if is_false_bool(new_v) { return .None }
-    let old_opt = map_get(old_node, key)
+    let old_opt = map_lookup(old_node, key)
     match old_opt {
         .None => .Some(ConstraintChange {
             key: key.clone(),
@@ -2257,7 +2311,7 @@ priv fn exclusive_change(old_node: Value, new_node: Value, key: str, lower: bool
             .Some(ConstraintChange {
                 key: key.clone(),
                 had_old: true,
-                old_value: old_v.clone(),
+                old_value: old_v.to_owned(),
                 label: "$key ${constraint_text(old_v)} -> ${constraint_text(new_v)}",
             })
         }
@@ -2265,11 +2319,11 @@ priv fn exclusive_change(old_node: Value, new_node: Value, key: str, lower: bool
 }
 
 priv fn multiple_of_change(old_node: Value, new_node: Value) -> Option<ConstraintChange> {
-    let new_v = match map_get(new_node, "multipleOf") {
+    let new_v = match map_lookup(new_node, "multipleOf") {
         .Some(v) => v,
         .None => return .None,
     }
-    let old_opt = map_get(old_node, "multipleOf")
+    let old_opt = map_lookup(old_node, "multipleOf")
     match old_opt {
         .None => {
             if is_one_number(new_v) { return .None }
@@ -2286,7 +2340,7 @@ priv fn multiple_of_change(old_node: Value, new_node: Value) -> Option<Constrain
             .Some(ConstraintChange {
                 key: "multipleOf",
                 had_old: true,
-                old_value: old_v.clone(),
+                old_value: old_v.to_owned(),
                 label: "multipleOf ${constraint_text(old_v)} -> ${constraint_text(new_v)}",
             })
         }
@@ -2334,8 +2388,8 @@ priv fn check_constraint_pair(
             let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
             let changes = tightened_constraints(old_node, new_node)
             if changes.len() == 0 { continue }
             let labels: Vec<str> = []
@@ -2368,7 +2422,7 @@ priv fn fix_request_property_constraint_tightened(
     old_ptr: str,
     new_ptr: str,
 ) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
+    let old_node = pointer_view(old, old_ptr) ?? .Null
     let new_opt = pointer_get(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
@@ -2404,8 +2458,8 @@ priv fn check_response_nullable_pair(
             let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
             if allows_null(old_node) || !allows_null(new_node) { continue }
             let verb = method_upper(op.method)
             let subject = "$verb ${op.path} response ${ou.response_code} property '$name' became nullable"
@@ -2427,7 +2481,7 @@ priv fn check_response_nullable_pair(
 }
 
 priv fn strip_null_from_type(node: Value) -> Value {
-    let type_opt = map_get(node, "type")
+    let type_opt = map_lookup(node, "type")
     match type_opt {
         .Some(tv) => match tv {
             .Seq { items } => {
@@ -2460,16 +2514,16 @@ priv fn fix_response_property_became_nullable(
     old_ptr: str,
     new_ptr: str,
 ) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
-    let new_opt = pointer_get(cur, new_ptr)
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let new_opt = pointer_view(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
-    let updated = match map_get(old_node, "nullable") {
-        .Some(nv) => map_set(new_node, "nullable", nv.clone()),
+    let updated = match map_lookup(old_node, "nullable") {
+        .Some(nv) => map_set(new_node, "nullable", nv.to_owned()),
         .None => map_remove(new_node, "nullable"),
     }
-    let updated2 = match map_get(old_node, "type") {
-        .Some(tv) => map_set(updated, "type", tv.clone()),
+    let updated2 = match map_lookup(old_node, "type") {
+        .Some(tv) => map_set(updated, "type", tv.to_owned()),
         .None => strip_null_from_type(updated),
     }
     pointer_set(cur, new_ptr, updated2)
@@ -2486,10 +2540,10 @@ priv fn check_parameter_type_changed(old: Value, new: Value, ops: Vec<OpRef>, mu
                 let new_ptr_opt = param_schema_ptr(new, np.pointer)
                 if old_ptr_opt is .Some(old_ptr) {
                     if new_ptr_opt is .Some(new_ptr) {
-                        let old_node = pointer_get(old, old_ptr) ?? .Null
-                        let new_node = pointer_get(new, new_ptr) ?? .Null
-                        let old_type = str_or_empty(map_get(old_node, "type") ?? .Null)
-                        let new_type = str_or_empty(map_get(new_node, "type") ?? .Null)
+                        let old_node = pointer_view(old, old_ptr) ?? .Null
+                        let new_node = pointer_view(new, new_ptr) ?? .Null
+                        let old_type = str_or_empty(map_lookup(old_node, "type") ?? .Null)
+                        let new_type = str_or_empty(map_lookup(new_node, "type") ?? .Null)
                         if old_type.len() == 0 || new_type.len() == 0 || old_type == new_type { continue }
                         let verb = method_upper(op.method)
                         let subject = "$verb ${op.path} parameter '${prev.name}' (${prev.location}) type changed ($old_type -> $new_type)"
@@ -2514,15 +2568,15 @@ priv fn check_parameter_type_changed(old: Value, new: Value, ops: Vec<OpRef>, mu
 }
 
 priv fn fix_parameter_type_changed(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
-    let old_type = match map_get(old_node, "type") {
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let old_type = match map_lookup(old_node, "type") {
         .Some(v) => match v {
             .Str { s } => s.clone(),
             _ => return cur,
         },
         .None => return cur,
     }
-    let new_opt = pointer_get(cur, new_ptr)
+    let new_opt = pointer_view(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
     let updated = map_set(new_node, "type", .Str { s: old_type })
@@ -2540,10 +2594,10 @@ priv fn check_parameter_format_changed(old: Value, new: Value, ops: Vec<OpRef>, 
                 let new_ptr_opt = param_schema_ptr(new, np.pointer)
                 if old_ptr_opt is .Some(old_ptr) {
                     if new_ptr_opt is .Some(new_ptr) {
-                        let old_node = pointer_get(old, old_ptr) ?? .Null
-                        let new_node = pointer_get(new, new_ptr) ?? .Null
-                        let old_fmt = str_or_empty(map_get(old_node, "format") ?? .Null)
-                        let new_fmt = str_or_empty(map_get(new_node, "format") ?? .Null)
+                        let old_node = pointer_view(old, old_ptr) ?? .Null
+                        let new_node = pointer_view(new, new_ptr) ?? .Null
+                        let old_fmt = str_or_empty(map_lookup(old_node, "format") ?? .Null)
+                        let new_fmt = str_or_empty(map_lookup(new_node, "format") ?? .Null)
                         if new_fmt.len() == 0 || old_fmt == new_fmt { continue }
                         let old_label = if old_fmt.len() == 0 { "none" } else { old_fmt.clone() }
                         let verb = method_upper(op.method)
@@ -2579,8 +2633,8 @@ priv fn check_parameter_constraint_tightened(old: Value, new: Value, ops: Vec<Op
                 let new_ptr_opt = param_schema_ptr(new, np.pointer)
                 if old_ptr_opt is .Some(old_ptr) {
                     if new_ptr_opt is .Some(new_ptr) {
-                        let old_node = pointer_get(old, old_ptr) ?? .Null
-                        let new_node = pointer_get(new, new_ptr) ?? .Null
+                        let old_node = pointer_view(old, old_ptr) ?? .Null
+                        let new_node = pointer_view(new, new_ptr) ?? .Null
                         let changes = tightened_constraints(old_node, new_node)
                         if changes.len() == 0 { continue }
                         let labels: Vec<str> = []
@@ -2613,12 +2667,12 @@ priv fn check_parameter_constraint_tightened(old: Value, new: Value, ops: Vec<Op
 priv fn check_request_body_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     for op in ops {
         let old_rb_raw_ptr = "${operation_pointer(op.old_path, op.method)}/requestBody"
-        let old_rb_ptr = resolve_pointer(old, old_rb_raw_ptr) ?? old_rb_raw_ptr.clone()
-        let old_rb = pointer_get(old, old_rb_ptr) ?? .Null
+        let old_rb_ptr = resolve_pointer_view(old, old_rb_raw_ptr) ?? old_rb_raw_ptr.clone()
+        let old_rb = pointer_view(old, old_rb_ptr) ?? .Null
         if !(old_rb is .Map { .. }) { continue }
         let new_rb_raw_ptr = "${operation_pointer(op.path, op.method)}/requestBody"
-        let new_rb_ptr = resolve_pointer(new, new_rb_raw_ptr) ?? new_rb_raw_ptr.clone()
-        let new_rb = pointer_get(new, new_rb_ptr) ?? .Null
+        let new_rb_ptr = resolve_pointer_view(new, new_rb_raw_ptr) ?? new_rb_raw_ptr.clone()
+        let new_rb = pointer_view(new, new_rb_ptr) ?? .Null
         if new_rb is .Map { .. } { continue }
         let verb = method_upper(op.method)
         let subject = "$verb ${op.path} request body was removed"
@@ -2643,7 +2697,7 @@ priv fn fix_union_branch_removed(old: Value, move cur: Value, old_ptr: str, targ
     if old_opt is .None { return cur }
     let old_branch = old_opt ?? .Null
     let list: Vec<Value> = []
-    let existing_opt = pointer_get(cur, target_ptr)
+    let existing_opt = pointer_view(cur, target_ptr)
     if existing_opt is .Some(existing) {
         if existing is .Seq { items } {
             for it in items {
@@ -2677,10 +2731,10 @@ priv fn check_request_enum_added_pair(
         if found is .Some(np) {
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
-            let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
-            let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
+            let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
+            let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
             if old_enum.len() > 0 || new_enum.len() == 0 { continue }
             let labels: Vec<str> = []
             for v in new_enum {
@@ -2726,15 +2780,15 @@ priv fn check_additional_properties_tightened(
     mut findings: Vec<Finding>,
 ) {
     if ou.response_code != "" { return }
-    let old_node = pointer_get(old, ou.pointer) ?? .Null
-    let new_node = pointer_get(new, nu.pointer) ?? .Null
-    let new_opt = map_get(new_node, "additionalProperties")
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    let new_opt = map_lookup(new_node, "additionalProperties")
     let new_v = match new_opt {
         .Some(v) => v,
         .None => return,
     }
     if !is_restrictive_additional(new_v) { return }
-    let old_opt = map_get(old_node, "additionalProperties")
+    let old_opt = map_lookup(old_node, "additionalProperties")
     if old_opt is .Some(ov) {
         if is_restrictive_additional(ov) { return }
     }
@@ -2766,13 +2820,13 @@ priv fn fix_additional_properties_tightened(
     old_ptr: str,
     new_ptr: str,
 ) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
-    let new_opt = pointer_get(cur, new_ptr)
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let new_opt = pointer_view(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
-    let old_ap = map_get(old_node, "additionalProperties")
+    let old_ap = map_lookup(old_node, "additionalProperties")
     let updated = if old_ap is .Some(ov) {
-        map_set(new_node, "additionalProperties", ov.clone())
+        map_set(new_node, "additionalProperties", ov.to_owned())
     } else {
         map_remove(new_node, "additionalProperties")
     }
@@ -2790,10 +2844,10 @@ priv fn check_parameter_enum_added(old: Value, new: Value, ops: Vec<OpRef>, mut 
                 let new_ptr_opt = param_schema_ptr(new, np.pointer)
                 if old_ptr_opt is .Some(old_ptr) {
                     if new_ptr_opt is .Some(new_ptr) {
-                        let old_node = pointer_get(old, old_ptr) ?? .Null
-                        let new_node = pointer_get(new, new_ptr) ?? .Null
-                        let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
-                        let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
+                        let old_node = pointer_view(old, old_ptr) ?? .Null
+                        let new_node = pointer_view(new, new_ptr) ?? .Null
+                        let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
+                        let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
                         if old_enum.len() > 0 || new_enum.len() == 0 { continue }
                         let labels: Vec<str> = []
                         for v in new_enum {
@@ -2823,7 +2877,7 @@ priv fn check_parameter_enum_added(old: Value, new: Value, ops: Vec<OpRef>, mut 
 }
 
 priv fn fix_enum_restriction_added(move cur: Value, pointer: str) -> Value {
-    let opt = pointer_get(cur, pointer)
+    let opt = pointer_view(cur, pointer)
     if opt is .None { return cur }
     let node = opt ?? .Null
     let updated = map_remove(node, "enum")
@@ -2929,8 +2983,8 @@ priv fn add_scheme_names(reqs: Vec<Vec<SecItem>>, mut out: Vec<str>) {
 
 priv fn collect_referenced_schemes(spec: Value) -> Vec<str> {
     let out: Vec<str> = []
-    add_scheme_names(security_requirements(map_get(spec, "security") ?? .Null), mut out)
-    let paths = map_get(spec, "paths") ?? .Null
+    add_scheme_names(security_requirements(map_lookup(spec, "security") ?? .Null), mut out)
+    let paths = map_lookup(spec, "paths") ?? .Null
     if paths is .Map { entries: path_entries } {
         for pe in path_entries {
             if !pe.key.starts_with("/") { continue }
@@ -2940,7 +2994,7 @@ priv fn collect_referenced_schemes(spec: Value) -> Vec<str> {
                     if op.value is .Map { .. } {
                         if map_has(op.value, "security") {
                             add_scheme_names(
-                                security_requirements(map_get(op.value, "security") ?? .Null), mut out
+                                security_requirements(map_lookup(op.value, "security") ?? .Null), mut out
                             )
                         }
                     }
@@ -2954,16 +3008,16 @@ priv fn collect_referenced_schemes(spec: Value) -> Vec<str> {
 priv fn check_security_schemes(old: Value, new: Value, mut findings: Vec<Finding>) {
     let referenced = collect_referenced_schemes(old)
     if referenced.len() == 0 { return }
-    let old_components = map_get(old, "components") ?? .Null
-    let old_schemes = map_get(old_components, "securitySchemes") ?? .Null
-    let new_components = map_get(new, "components") ?? .Null
-    let new_schemes = map_get(new_components, "securitySchemes") ?? .Null
+    let old_components = map_lookup(old, "components") ?? .Null
+    let old_schemes = map_lookup(old_components, "securitySchemes") ?? .Null
+    let new_components = map_lookup(new, "components") ?? .Null
+    let new_schemes = map_lookup(new_components, "securitySchemes") ?? .Null
     if old_schemes is .Map { entries } {
         for e in entries {
             if !string_list_has(referenced, e.key) { continue }
             let esc = pointer_escape(e.key)
             let scheme_ptr = "/components/securitySchemes/${esc}"
-            let new_opt = map_get(new_schemes, e.key)
+            let new_opt = map_lookup(new_schemes, e.key)
             if new_opt is .None {
                 let subject = "security scheme '${e.key}' removed"
                 findings.push(Finding {
@@ -2981,8 +3035,8 @@ priv fn check_security_schemes(old: Value, new: Value, mut findings: Vec<Finding
                 })
             } else {
                 let new_scheme = new_opt ?? .Null
-                let old_type = str_or_empty(map_get(e.value, "type") ?? .Null)
-                let new_type = str_or_empty(map_get(new_scheme, "type") ?? .Null)
+                let old_type = str_or_empty(map_lookup(e.value, "type") ?? .Null)
+                let new_type = str_or_empty(map_lookup(new_scheme, "type") ?? .Null)
                 if old_type.len() > 0 && new_type.len() > 0 && old_type != new_type {
                     let subject = "security scheme '${e.key}' type changed ($old_type -> $new_type)"
                     findings.push(Finding {
@@ -3023,8 +3077,8 @@ priv fn check_security_schemes(old: Value, new: Value, mut findings: Vec<Finding
 
 priv fn check_security_requirements(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     if !field_equal(old, new, "security") {
-        let old_reqs = security_requirements(map_get(old, "security") ?? .Null)
-        let new_reqs = security_requirements(map_get(new, "security") ?? .Null)
+        let old_reqs = security_requirements(map_lookup(old, "security") ?? .Null)
+        let new_reqs = security_requirements(map_lookup(new, "security") ?? .Null)
         let lost_text = lost_requirements_text(old_reqs, new_reqs)
         if lost_text.len() > 0 {
             let subject = "global security requirement removed: $lost_text"
@@ -3044,20 +3098,20 @@ priv fn check_security_requirements(old: Value, new: Value, ops: Vec<OpRef>, mut
         }
     }
     for op in ops {
-        let old_op = op_in(old, op.old_path, op.method)
-        let new_op = op_in(new, op.path, op.method)
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
         let old_has = map_has(old_op, "security")
         let new_has = map_has(new_op, "security")
         if !old_has && !new_has { continue }
         let old_eff = if old_has {
-            map_get(old_op, "security") ?? .Null
+            map_lookup(old_op, "security") ?? .Null
         } else {
-            map_get(old, "security") ?? .Null
+            map_lookup(old, "security") ?? .Null
         }
         let new_eff = if new_has {
-            map_get(new_op, "security") ?? .Null
+            map_lookup(new_op, "security") ?? .Null
         } else {
-            map_get(new, "security") ?? .Null
+            map_lookup(new, "security") ?? .Null
         }
         let old_reqs = security_requirements(old_eff)
         let new_reqs = security_requirements(new_eff)
@@ -3085,9 +3139,9 @@ priv fn check_security_requirements(old: Value, new: Value, ops: Vec<OpRef>, mut
 }
 
 priv fn set_operation_field(cur: Value, path: str, method: str, key: str, move value: Value) -> Value {
-    let cur_paths = map_get(cur, "paths") ?? .Map { entries: [] }
-    let cur_item = map_get(cur_paths, path) ?? .Map { entries: [] }
-    let cur_op = map_get(cur_item, method) ?? .Map { entries: [] }
+    let cur_paths = map_lookup(cur, "paths") ?? .Map { entries: [] }
+    let cur_item = map_lookup(cur_paths, path) ?? .Map { entries: [] }
+    let cur_op = map_lookup(cur_item, method) ?? .Map { entries: [] }
     let cur_op2 = map_set(cur_op, key, move value)
     let cur_item2 = map_set(cur_item, method, cur_op2)
     let cur_paths2 = map_set(cur_paths, path, cur_item2)
@@ -3095,9 +3149,9 @@ priv fn set_operation_field(cur: Value, path: str, method: str, key: str, move v
 }
 
 priv fn remove_operation_field(cur: Value, path: str, method: str, key: str) -> Value {
-    let cur_paths = map_get(cur, "paths") ?? .Map { entries: [] }
-    let cur_item = map_get(cur_paths, path) ?? .Map { entries: [] }
-    let cur_op = map_get(cur_item, method) ?? .Map { entries: [] }
+    let cur_paths = map_lookup(cur, "paths") ?? .Map { entries: [] }
+    let cur_item = map_lookup(cur_paths, path) ?? .Map { entries: [] }
+    let cur_op = map_lookup(cur_item, method) ?? .Map { entries: [] }
     let cur_op2 = map_remove(cur_op, key)
     let cur_item2 = map_set(cur_item, method, cur_op2)
     let cur_paths2 = map_set(cur_paths, path, cur_item2)
@@ -3107,15 +3161,15 @@ priv fn remove_operation_field(cur: Value, path: str, method: str, key: str) -> 
 priv fn fix_security_requirement_removed(old: Value, move cur: Value, f: Finding) -> Value {
     if f.path.len() == 0 {
         if map_has(old, "security") {
-            let old_sec = map_get(old, "security") ?? .Null
-            return map_set(cur, "security", old_sec)
+            let old_sec = map_lookup(old, "security") ?? .Null
+            return map_set(cur, "security", old_sec.to_owned())
         }
         return map_remove(cur, "security")
     }
-    let old_op = op_in(old, f.old_path, f.method)
+    let old_op = operation_view(old, f.old_path, f.method) ?? .Null
     if map_has(old_op, "security") {
-        let old_sec = map_get(old_op, "security") ?? .Null
-        return set_operation_field(cur, f.path, f.method, "security", old_sec)
+        let old_sec = map_lookup(old_op, "security") ?? .Null
+        return set_operation_field(cur, f.path, f.method, "security", old_sec.to_owned())
     }
     remove_operation_field(cur, f.path, f.method, "security")
 }
@@ -3137,13 +3191,13 @@ priv fn check_discriminator_mapping(
     prefix: str,
     mut findings: Vec<Finding>,
 ) {
-    let old_node = pointer_get(old, ou.pointer) ?? .Null
-    let old_disc = map_get(old_node, "discriminator") ?? .Null
-    let old_mapping = map_get(old_disc, "mapping") ?? .Null
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let old_disc = map_lookup(old_node, "discriminator") ?? .Null
+    let old_mapping = map_lookup(old_disc, "mapping") ?? .Null
     if old_mapping is .Map { entries } {
-        let new_node = pointer_get(new, nu.pointer) ?? .Null
-        let new_disc = map_get(new_node, "discriminator") ?? .Null
-        let new_mapping = map_get(new_disc, "mapping") ?? .Null
+        let new_node = pointer_view(new, nu.pointer) ?? .Null
+        let new_disc = map_lookup(new_node, "discriminator") ?? .Null
+        let new_mapping = map_lookup(new_disc, "mapping") ?? .Null
         let verb = method_upper(op.method)
         let where_text = if ou.response_code == "" { "request" } else { "response ${ou.response_code}" }
         let schema_text = if prefix.len() == 0 { "schema" } else { "property '$prefix'" }
@@ -3152,7 +3206,7 @@ priv fn check_discriminator_mapping(
         for e in entries {
             let missing = true
             let changed = true
-            let new_val_opt = map_get(new_mapping, e.key)
+            let new_val_opt = map_lookup(new_mapping, e.key)
             if new_val_opt is .Some(nv) {
                 missing = false
                 if nv == e.value { changed = false }
@@ -3192,13 +3246,13 @@ priv fn check_oauth2_flow_changes(
     new_scheme: Value,
     mut findings: Vec<Finding>,
 ) {
-    let old_flows = map_get(old_scheme, "flows") ?? .Null
-    let new_flows = map_get(new_scheme, "flows") ?? .Null
+    let old_flows = map_lookup(old_scheme, "flows") ?? .Null
+    let new_flows = map_lookup(new_scheme, "flows") ?? .Null
     if old_flows is .Map { entries } {
         for fl in entries {
             let flow_esc = pointer_escape(fl.key)
             let flow_path = "${scheme_ptr}/flows/${flow_esc}"
-            let new_flow_opt = map_get(new_flows, fl.key)
+            let new_flow_opt = map_lookup(new_flows, fl.key)
             if new_flow_opt is .None {
                 let subject = "security scheme '$scheme_name' oauth2 flow '${fl.key}' removed"
                 findings.push(Finding {
@@ -3221,8 +3275,8 @@ priv fn check_oauth2_flow_changes(
             for ep in endpoints {
                 check_flow_endpoint(scheme_name, fl.key, flow_path, fl.value, new_flow, ep, mut findings)
             }
-            let old_scopes = map_get(fl.value, "scopes") ?? .Null
-            let new_scopes = map_get(new_flow, "scopes") ?? .Null
+            let old_scopes = map_lookup(fl.value, "scopes") ?? .Null
+            let new_scopes = map_lookup(new_flow, "scopes") ?? .Null
             if old_scopes is .Map { entries: scopes } {
                 for se in scopes {
                     if map_has(new_scopes, se.key) { continue }
@@ -3251,142 +3305,200 @@ priv fn check_oauth2_flow_changes(
 priv fn check_response_header_details(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     for op in ops {
         let verb = method_upper(op.method)
-        let old_op = op_in(old, op.old_path, op.method)
-        let new_op = op_in(new, op.path, op.method)
-        let old_responses = map_get(old_op, "responses") ?? .Null
-        let new_responses = map_get(new_op, "responses") ?? .Null
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
+        let old_responses = map_lookup(old_op, "responses") ?? .Null
+        let new_responses = map_lookup(new_op, "responses") ?? .Null
+        let old_op_ptr = operation_pointer(op.old_path, op.method)
+        let new_op_ptr = operation_pointer(op.path, op.method)
         if old_responses is .Map { entries } {
             for re in entries {
                 if re.key.starts_with("x-") { continue }
-                if !map_has(new_responses, re.key) { continue }
-                let old_resp_ptr = resolved_response_ptr(old, op.old_path, op.method, re.key)
-                let new_resp_ptr = resolved_response_ptr(new, op.path, op.method, re.key)
-                let old_resp = pointer_get(old, old_resp_ptr) ?? .Null
-                let new_resp = pointer_get(new, new_resp_ptr) ?? .Null
+                let new_entry_opt = map_lookup(new_responses, re.key)
+                if new_entry_opt is .None { continue }
+                let new_entry = match new_entry_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
+                let old_resp_raw = "${old_op_ptr}/responses/${pointer_escape(re.key)}"
+                let new_resp_raw = "${new_op_ptr}/responses/${pointer_escape(re.key)}"
+                let old_resp_opt = resolve_ref_node(old, re.value, old_resp_raw)
+                let new_resp_opt = resolve_ref_node(new, new_entry, new_resp_raw)
+                if old_resp_opt is .None || new_resp_opt is .None { continue }
+                let old_resp = match old_resp_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
+                let new_resp = match new_resp_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
                 if !(old_resp is .Map { .. }) || !(new_resp is .Map { .. }) { continue }
-                let old_headers = map_get(old_resp, "headers") ?? .Null
-                let new_headers = map_get(new_resp, "headers") ?? .Null
+                let old_resp_ptr = node_ref_ptr(old, re.value, old_resp_raw)
+                let new_resp_ptr = node_ref_ptr(new, new_entry, new_resp_raw)
+                let old_headers = map_lookup(old_resp, "headers") ?? .Null
+                let new_headers = map_lookup(new_resp, "headers") ?? .Null
                 if old_headers is .Map { entries: hdrs } {
                     for h in hdrs {
                         if h.key.starts_with("x-") { continue }
-                        if !map_has(new_headers, h.key) { continue }
+                        let new_h_entry_opt = map_lookup(new_headers, h.key)
+                        if new_h_entry_opt is .None { continue }
+                        let new_h_entry = match new_h_entry_opt {
+                            .Some(v) => v,
+                            .None => continue,
+                        }
                         let esc = pointer_escape(h.key)
                         let old_h_raw = "${old_resp_ptr}/headers/${esc}"
                         let new_h_raw = "${new_resp_ptr}/headers/${esc}"
-                        let old_h_ptr = resolve_pointer(old, old_h_raw) ?? old_h_raw.clone()
-                        let new_h_ptr = resolve_pointer(new, new_h_raw) ?? new_h_raw.clone()
-                        let old_h = pointer_get(old, old_h_ptr) ?? .Null
-                        let new_h = pointer_get(new, new_h_ptr) ?? .Null
+                        let old_h_opt = resolve_ref_node(old, h.value, old_h_raw)
+                        let new_h_opt = resolve_ref_node(new, new_h_entry, new_h_raw)
+                        if old_h_opt is .None || new_h_opt is .None { continue }
+                        let old_h = match old_h_opt {
+                            .Some(v) => v,
+                            .None => continue,
+                        }
+                        let new_h = match new_h_opt {
+                            .Some(v) => v,
+                            .None => continue,
+                        }
                         if !(old_h is .Map { .. }) || !(new_h is .Map { .. }) { continue }
+                        let old_h_ptr = node_ref_ptr(old, h.value, old_h_raw)
+                        let new_h_ptr = node_ref_ptr(new, new_h_entry, new_h_raw)
                         let old_schema_raw = "${old_h_ptr}/schema"
                         let new_schema_raw = "${new_h_ptr}/schema"
-                        let old_schema_ptr = resolve_pointer(old, old_schema_raw) ?? old_schema_raw.clone()
-                        let new_schema_ptr = resolve_pointer(new, new_schema_raw) ?? new_schema_raw.clone()
-                        let old_schema = pointer_get(old, old_schema_ptr) ?? .Null
-                        let new_schema = pointer_get(new, new_schema_ptr) ?? .Null
-                        if old_schema is .Map { .. } {
-                            if new_schema is .Map { .. } {
-                                let old_type = str_or_empty(map_get(old_schema, "type") ?? .Null)
-                                let new_type = str_or_empty(map_get(new_schema, "type") ?? .Null)
-                                if old_type.len() > 0 && new_type.len() > 0 && old_type != new_type {
-                                    let subject = "$verb ${op.path} response ${re.key} header '${h.key}' type changed ($old_type -> $new_type)"
-                                    findings.push(Finding {
-                                        rule: "response-header-type-changed",
-                                        severity: .Error,
-                                        path: op.path.clone(),
-                                        old_path: op.old_path.clone(),
-                                        method: op.method.clone(),
-                                        response_code: re.key.clone(),
-                                        field: h.key.clone(),
-                                        pointer: new_schema_ptr.clone(),
-                                        old_pointer: old_schema_ptr.clone(),
-                                        subject,
-                                        message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) changed schema type from $old_type to $new_type; clients that parse the header can break. Run `bloodoas fix` to restore it.",
-                                    })
-                                }
-                                let old_fmt = str_or_empty(map_get(old_schema, "format") ?? .Null)
-                                let new_fmt = str_or_empty(map_get(new_schema, "format") ?? .Null)
-                                if new_fmt.len() > 0 && old_fmt != new_fmt {
-                                    let old_label = if old_fmt.len() == 0 { "none" } else { old_fmt.clone() }
-                                    let subject = "$verb ${op.path} response ${re.key} header '${h.key}' format changed ($old_label -> $new_fmt)"
-                                    findings.push(Finding {
-                                        rule: "response-header-format-changed",
-                                        severity: .Error,
-                                        path: op.path.clone(),
-                                        old_path: op.old_path.clone(),
-                                        method: op.method.clone(),
-                                        response_code: re.key.clone(),
-                                        field: h.key.clone(),
-                                        pointer: new_schema_ptr.clone(),
-                                        old_pointer: old_schema_ptr.clone(),
-                                        subject,
-                                        message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) changed schema format from $old_label to $new_fmt; clients that parse that format can break. Run `bloodoas fix` to restore it.",
-                                    })
-                                }
-                            }
+                        let old_schema_entry = map_lookup(old_h, "schema")
+                        let new_schema_entry = map_lookup(new_h, "schema")
+                        let old_schema_ptr = match old_schema_entry {
+                            .Some(s0) => node_ref_ptr(old, s0, old_schema_raw),
+                            .None => old_schema_raw.clone(),
                         }
-                        if old_schema is .Map { .. } && new_schema is .Map { .. } {
-                            let old_enum = enum_items(map_get(old_schema, "enum") ?? .Null)
-                            let new_enum = enum_items(map_get(new_schema, "enum") ?? .Null)
-                            if old_enum.len() > 0 && new_enum.len() > 0 {
-                                let missing: Vec<Value> = []
-                                for v in old_enum {
-                                    if !enum_has(new_enum, v) { missing.push(v.clone()) }
-                                }
-                                if missing.len() > 0 {
-                                    let labels: Vec<str> = []
-                                    for m in missing {
-                                        labels.push(enum_label(m))
+                        let new_schema_ptr = match new_schema_entry {
+                            .Some(s0) => node_ref_ptr(new, s0, new_schema_raw),
+                            .None => new_schema_raw.clone(),
+                        }
+                        let old_schema_opt: Option<view Value> = match old_schema_entry {
+                            .Some(s0) => resolve_ref_node(old, s0, old_schema_raw),
+                            .None => .None,
+                        }
+                        let new_schema_opt: Option<view Value> = match new_schema_entry {
+                            .Some(s0) => resolve_ref_node(new, s0, new_schema_raw),
+                            .None => .None,
+                        }
+                        let old_schema_has = old_schema_opt is .Some(_)
+                        let new_schema_has = new_schema_opt is .Some(_)
+                        if old_schema_has && new_schema_has {
+                            let old_schema = match old_schema_opt {
+                                .Some(v) => v,
+                                .None => continue,
+                            }
+                            let new_schema = match new_schema_opt {
+                                .Some(v) => v,
+                                .None => continue,
+                            }
+                            if old_schema is .Map { .. } {
+                                if new_schema is .Map { .. } {
+                                    let old_type = str_or_empty(map_lookup(old_schema, "type") ?? .Null)
+                                    let new_type = str_or_empty(map_lookup(new_schema, "type") ?? .Null)
+                                    if old_type.len() > 0 && new_type.len() > 0 && old_type != new_type {
+                                        let subject = "$verb ${op.path} response ${re.key} header '${h.key}' type changed ($old_type -> $new_type)"
+                                        findings.push(Finding {
+                                            rule: "response-header-type-changed",
+                                            severity: .Error,
+                                            path: op.path.clone(),
+                                            old_path: op.old_path.clone(),
+                                            method: op.method.clone(),
+                                            response_code: re.key.clone(),
+                                            field: h.key.clone(),
+                                            pointer: new_schema_ptr.clone(),
+                                            old_pointer: old_schema_ptr.clone(),
+                                            subject,
+                                            message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) changed schema type from $old_type to $new_type; clients that parse the header can break. Run `bloodoas fix` to restore it.",
+                                        })
                                     }
-                                    let missing_text = std.text.join(labels, ", ")
-                                    let subject = "$verb ${op.path} response ${re.key} header '${h.key}' enum removed values: $missing_text"
-                                    findings.push(Finding {
-                                        rule: "response-header-enum-values-removed",
-                                        severity: .Error,
-                                        path: op.path.clone(),
-                                        old_path: op.old_path.clone(),
-                                        method: op.method.clone(),
-                                        response_code: re.key.clone(),
-                                        field: h.key.clone(),
-                                        pointer: new_schema_ptr.clone(),
-                                        old_pointer: old_schema_ptr.clone(),
-                                        subject,
-                                        message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) no longer documents values: $missing_text; clients that handle those values can break. Run `bloodoas fix` to restore them.",
-                                    })
+                                    let old_fmt = str_or_empty(map_lookup(old_schema, "format") ?? .Null)
+                                    let new_fmt = str_or_empty(map_lookup(new_schema, "format") ?? .Null)
+                                    if new_fmt.len() > 0 && old_fmt != new_fmt {
+                                        let old_label = if old_fmt.len() == 0 { "none" } else { old_fmt.clone() }
+                                        let subject = "$verb ${op.path} response ${re.key} header '${h.key}' format changed ($old_label -> $new_fmt)"
+                                        findings.push(Finding {
+                                            rule: "response-header-format-changed",
+                                            severity: .Error,
+                                            path: op.path.clone(),
+                                            old_path: op.old_path.clone(),
+                                            method: op.method.clone(),
+                                            response_code: re.key.clone(),
+                                            field: h.key.clone(),
+                                            pointer: new_schema_ptr.clone(),
+                                            old_pointer: old_schema_ptr.clone(),
+                                            subject,
+                                            message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) changed schema format from $old_label to $new_fmt; clients that parse that format can break. Run `bloodoas fix` to restore it.",
+                                        })
+                                    }
                                 }
                             }
-                            if old_enum.len() > 0 {
-                                let added: Vec<Value> = []
-                                for v in new_enum {
-                                    if !enum_has(old_enum, v) { added.push(v.clone()) }
+                            if old_schema is .Map { .. } && new_schema is .Map { .. } {
+                                let old_enum = enum_items(map_lookup(old_schema, "enum") ?? .Null)
+                                let new_enum = enum_items(map_lookup(new_schema, "enum") ?? .Null)
+                                if old_enum.len() > 0 && new_enum.len() > 0 {
+                                    let missing: Vec<Value> = []
+                                    for v in old_enum {
+                                        if !enum_has(new_enum, v) { missing.push(v.clone()) }
+                                    }
+                                    if missing.len() > 0 {
+                                        let labels: Vec<str> = []
+                                        for m in missing {
+                                            labels.push(enum_label(m))
+                                        }
+                                        let missing_text = std.text.join(labels, ", ")
+                                        let subject = "$verb ${op.path} response ${re.key} header '${h.key}' enum removed values: $missing_text"
+                                        findings.push(Finding {
+                                            rule: "response-header-enum-values-removed",
+                                            severity: .Error,
+                                            path: op.path.clone(),
+                                            old_path: op.old_path.clone(),
+                                            method: op.method.clone(),
+                                            response_code: re.key.clone(),
+                                            field: h.key.clone(),
+                                            pointer: new_schema_ptr.clone(),
+                                            old_pointer: old_schema_ptr.clone(),
+                                            subject,
+                                            message: "Response header '${h.key}' of $verb ${op.path} (${re.key}) no longer documents values: $missing_text; clients that handle those values can break. Run `bloodoas fix` to restore them.",
+                                        })
+                                    }
                                 }
-                                if added.len() > 0 || new_enum.len() == 0 {
-                                    let added_labels: Vec<str> = []
-                                    for a in added {
-                                        added_labels.push(enum_label(a))
+                                if old_enum.len() > 0 {
+                                    let added: Vec<Value> = []
+                                    for v in new_enum {
+                                        if !enum_has(old_enum, v) { added.push(v.clone()) }
                                     }
-                                    let added_text = std.text.join(added_labels, ", ")
-                                    let dropped = new_enum.len() == 0
-                                    let detail = if dropped { "restriction removed" } else { added_text }
-                                    let subject = "$verb ${op.path} response ${re.key} header '${h.key}' enum widened: $detail"
-                                    let message = if dropped {
-                                        "Response header '${h.key}' of $verb ${op.path} (${re.key}) no longer restricts its allowed values; clients built for the documented values can fail on new ones. Run `bloodoas fix` to restore the base enum."
-                                    } else {
-                                        "Response header '${h.key}' of $verb ${op.path} (${re.key}) now allows values the base spec did not document: $added_text; clients with strict enum decoders can fail. Run `bloodoas fix` to restore the base enum."
+                                    if added.len() > 0 || new_enum.len() == 0 {
+                                        let added_labels: Vec<str> = []
+                                        for a in added {
+                                            added_labels.push(enum_label(a))
+                                        }
+                                        let added_text = std.text.join(added_labels, ", ")
+                                        let dropped = new_enum.len() == 0
+                                        let detail = if dropped { "restriction removed" } else { added_text }
+                                        let subject = "$verb ${op.path} response ${re.key} header '${h.key}' enum widened: $detail"
+                                        let message = if dropped {
+                                            "Response header '${h.key}' of $verb ${op.path} (${re.key}) no longer restricts its allowed values; clients built for the documented values can fail on new ones. Run `bloodoas fix` to restore the base enum."
+                                        } else {
+                                            "Response header '${h.key}' of $verb ${op.path} (${re.key}) now allows values the base spec did not document: $added_text; clients with strict enum decoders can fail. Run `bloodoas fix` to restore the base enum."
+                                        }
+                                        findings.push(Finding {
+                                            rule: "response-header-enum-widened",
+                                            severity: .Error,
+                                            path: op.path.clone(),
+                                            old_path: op.old_path.clone(),
+                                            method: op.method.clone(),
+                                            response_code: re.key.clone(),
+                                            field: h.key.clone(),
+                                            pointer: new_schema_ptr.clone(),
+                                            old_pointer: old_schema_ptr.clone(),
+                                            subject,
+                                            message,
+                                        })
                                     }
-                                    findings.push(Finding {
-                                        rule: "response-header-enum-widened",
-                                        severity: .Error,
-                                        path: op.path.clone(),
-                                        old_path: op.old_path.clone(),
-                                        method: op.method.clone(),
-                                        response_code: re.key.clone(),
-                                        field: h.key.clone(),
-                                        pointer: new_schema_ptr.clone(),
-                                        old_pointer: old_schema_ptr.clone(),
-                                        subject,
-                                        message,
-                                    })
                                 }
                             }
                         }
@@ -3414,7 +3526,7 @@ priv fn check_response_header_details(old: Value, new: Value, ops: Vec<OpRef>, m
 }
 
 priv fn fix_response_header_required_removed(move cur: Value, pointer: str) -> Value {
-    let opt = pointer_get(cur, pointer)
+    let opt = pointer_view(cur, pointer)
     if opt is .None { return cur }
     let node = opt ?? .Null
     let updated = map_set(node, "required", .Bool { b: true })
@@ -3429,9 +3541,9 @@ priv fn check_scheme_field_change(
     key: str,
     mut findings: Vec<Finding>,
 ) {
-    let old_val = str_or_empty(map_get(old_scheme, key) ?? .Null)
+    let old_val = str_or_empty(map_lookup(old_scheme, key) ?? .Null)
     if old_val.len() == 0 { return }
-    let new_val = str_or_empty(map_get(new_scheme, key) ?? .Null)
+    let new_val = str_or_empty(map_lookup(new_scheme, key) ?? .Null)
     if old_val == new_val { return }
     let is_endpoint = key == "openIdConnectUrl"
     let rule = if is_endpoint {
@@ -3476,9 +3588,9 @@ priv fn check_flow_endpoint(
     key: str,
     mut findings: Vec<Finding>,
 ) {
-    let old_val = str_or_empty(map_get(old_flow, key) ?? .Null)
+    let old_val = str_or_empty(map_lookup(old_flow, key) ?? .Null)
     if old_val.len() == 0 { return }
-    let new_val = str_or_empty(map_get(new_flow, key) ?? .Null)
+    let new_val = str_or_empty(map_lookup(new_flow, key) ?? .Null)
     if old_val == new_val { return }
     let endpoint_path = "${flow_path}/${key}"
     let subject = if new_val.len() == 0 {
@@ -3512,10 +3624,10 @@ priv fn check_flow_endpoint(
 
 priv fn check_operation_id(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     for op in ops {
-        let old_op = op_in(old, op.old_path, op.method)
-        let new_op = op_in(new, op.path, op.method)
-        let old_id = str_or_empty(map_get(old_op, "operationId") ?? .Null)
-        let new_id = str_or_empty(map_get(new_op, "operationId") ?? .Null)
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
+        let old_id = str_or_empty(map_lookup(old_op, "operationId") ?? .Null)
+        let new_id = str_or_empty(map_lookup(new_op, "operationId") ?? .Null)
         if old_id == new_id { continue }
         let verb = method_upper(op.method)
         let op_ptr = operation_pointer(op.path, op.method)
@@ -3555,12 +3667,12 @@ priv fn default_parameter_style(location: str) -> str {
 }
 
 priv fn effective_parameter_style(param: Value, location: str) -> str {
-    let explicit = str_or_empty(map_get(param, "style") ?? .Null)
+    let explicit = str_or_empty(map_lookup(param, "style") ?? .Null)
     if explicit.len() > 0 { explicit } else { default_parameter_style(location) }
 }
 
 priv fn effective_parameter_explode(param: Value, style: str) -> bool {
-    match map_get(param, "explode") {
+    match map_lookup(param, "explode") {
         .Some(fv) => match fv {
             .Bool { b } => b,
             _ => style == "form",
@@ -3582,24 +3694,24 @@ priv fn parameter_serialization_changes(
     let old_style = effective_parameter_style(old_param, location)
     let new_style = effective_parameter_style(new_param, location)
     if old_style != new_style {
-        let old_val = map_get(old_param, "style") ?? .Null
+        let old_val = map_lookup(old_param, "style") ?? .Null
         out.push(ConstraintChange {
             key: "style",
             had_old: map_has(old_param, "style"),
-            old_value: old_val,
+            old_value: old_val.to_owned(),
             label: "style $old_style -> $new_style",
         })
     }
     let old_explode = effective_parameter_explode(old_param, old_style)
     let new_explode = effective_parameter_explode(new_param, new_style)
     if old_explode != new_explode {
-        let old_val = map_get(old_param, "explode") ?? .Null
+        let old_val = map_lookup(old_param, "explode") ?? .Null
         let old_label = bool_label(old_explode)
         let new_label = bool_label(new_explode)
         out.push(ConstraintChange {
             key: "explode",
             had_old: map_has(old_param, "explode"),
-            old_value: old_val,
+            old_value: old_val.to_owned(),
             label: "explode $old_label -> $new_label",
         })
     }
@@ -3618,8 +3730,8 @@ priv fn check_parameter_serialization_changed(
         for prev in old_params {
             let found = find_param(new_params, prev.name, prev.location)
             if found is .Some(np) {
-                let old_param = pointer_get(old, prev.pointer) ?? .Null
-                let new_param = pointer_get(new, np.pointer) ?? .Null
+                let old_param = pointer_view(old, prev.pointer) ?? .Null
+                let new_param = pointer_view(new, np.pointer) ?? .Null
                 let changes = parameter_serialization_changes(old_param, new_param, prev.location)
                 if changes.len() == 0 { continue }
                 let labels: Vec<str> = []
@@ -3653,11 +3765,11 @@ priv fn fix_parameter_serialization_changed(
     old_ptr: str,
     new_ptr: str,
 ) -> Value {
-    let old_param = pointer_get(old, old_ptr) ?? .Null
+    let old_param = pointer_view(old, old_ptr) ?? .Null
     let new_opt = pointer_get(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_param = new_opt ?? .Null
-    let location = str_or_empty(map_get(old_param, "in") ?? .Null)
+    let location = str_or_empty(map_lookup(old_param, "in") ?? .Null)
     let changes = parameter_serialization_changes(old_param, new_param, location)
     let updated = new_param
     for c in changes {
@@ -3672,30 +3784,51 @@ priv fn fix_parameter_serialization_changed(
 
 priv fn check_schema_root_types(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
     for op in ops {
-        let old_rb_raw = "${operation_pointer(op.old_path, op.method)}/requestBody"
-        let new_rb_raw = "${operation_pointer(op.path, op.method)}/requestBody"
-        let old_rb_opt = resolve_pointer(old, old_rb_raw)
-        let new_rb_opt = resolve_pointer(new, new_rb_raw)
-        if old_rb_opt is .Some(old_rb_ptr) {
-            if new_rb_opt is .Some(new_rb_ptr) {
-                check_root_types_content(
-                    old, new, op, old_rb_ptr, new_rb_ptr, "", mut findings
-                )
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
+        let old_op_ptr = operation_pointer(op.old_path, op.method)
+        let new_op_ptr = operation_pointer(op.path, op.method)
+        if map_lookup(old_op, "requestBody") is .Some(old_rb_entry) {
+            if map_lookup(new_op, "requestBody") is .Some(new_rb_entry) {
+                let old_rb_raw = "${old_op_ptr}/requestBody"
+                let new_rb_raw = "${new_op_ptr}/requestBody"
+                let old_rb_opt = resolve_ref_node(old, old_rb_entry, old_rb_raw)
+                let new_rb_opt = resolve_ref_node(new, new_rb_entry, new_rb_raw)
+                if old_rb_opt is .Some(old_rb) {
+                    if new_rb_opt is .Some(new_rb) {
+                        let old_rb_ptr = node_ref_ptr(old, old_rb_entry, old_rb_raw)
+                        let new_rb_ptr = node_ref_ptr(new, new_rb_entry, new_rb_raw)
+                        check_root_types_content(
+                            old, new, op, old_rb, new_rb, old_rb_ptr, new_rb_ptr, "", mut findings
+                        )
+                    }
+                }
             }
         }
-        let old_op = op_in(old, op.old_path, op.method)
-        let new_op = op_in(new, op.path, op.method)
-        let old_responses = map_get(old_op, "responses") ?? .Null
-        let new_responses = map_get(new_op, "responses") ?? .Null
+        let old_responses = map_lookup(old_op, "responses") ?? .Null
+        let new_responses = map_lookup(new_op, "responses") ?? .Null
         if old_responses is .Map { entries } {
             for re in entries {
                 if re.key.starts_with("x-") { continue }
-                if !map_has(new_responses, re.key) { continue }
-                let old_resp_ptr = resolved_response_ptr(old, op.old_path, op.method, re.key)
-                let new_resp_ptr = resolved_response_ptr(new, op.path, op.method, re.key)
-                check_root_types_content(
-                    old, new, op, old_resp_ptr, new_resp_ptr, re.key, mut findings
-                )
+                let new_entry_opt = map_lookup(new_responses, re.key)
+                if new_entry_opt is .None { continue }
+                let new_entry = match new_entry_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
+                let old_resp_raw = "${old_op_ptr}/responses/${pointer_escape(re.key)}"
+                let new_resp_raw = "${new_op_ptr}/responses/${pointer_escape(re.key)}"
+                let old_resp_opt = resolve_ref_node(old, re.value, old_resp_raw)
+                let new_resp_opt = resolve_ref_node(new, new_entry, new_resp_raw)
+                if old_resp_opt is .Some(old_resp) {
+                    if new_resp_opt is .Some(new_resp) {
+                        let old_resp_ptr = node_ref_ptr(old, re.value, old_resp_raw)
+                        let new_resp_ptr = node_ref_ptr(new, new_entry, new_resp_raw)
+                        check_root_types_content(
+                            old, new, op, old_resp, new_resp, old_resp_ptr, new_resp_ptr, re.key, mut findings
+                        )
+                    }
+                }
             }
         }
     }
@@ -3705,30 +3838,44 @@ priv fn check_root_types_content(
     old: Value,
     new: Value,
     op: OpRef,
+    old_holder: view Value,
+    new_holder: view Value,
     old_holder_ptr: str,
     new_holder_ptr: str,
     code: str,
     mut findings: Vec<Finding>,
 ) {
-    let old_holder = pointer_get(old, old_holder_ptr) ?? .Null
-    let new_holder = pointer_get(new, new_holder_ptr) ?? .Null
     if !(old_holder is .Map { .. }) || !(new_holder is .Map { .. }) { return }
-    let old_content = map_get(old_holder, "content") ?? .Null
-    let new_content = map_get(new_holder, "content") ?? .Null
+    let old_content = map_lookup(old_holder, "content") ?? .Null
+    let new_content = map_lookup(new_holder, "content") ?? .Null
     if old_content is .Map { entries } {
         for me in entries {
             if me.key.starts_with("x-") { continue }
             if !(me.value is .Map { .. }) { continue }
             if !map_has(new_content, me.key) { continue }
-            let new_entry = map_get(new_content, me.key) ?? .Null
+            let new_entry = map_lookup(new_content, me.key) ?? .Null
             if !(new_entry is .Map { .. }) { continue }
             if !map_has(me.value, "schema") || !map_has(new_entry, "schema") { continue }
+            let old_schema_entry = match map_lookup(me.value, "schema") {
+                .Some(v) => v,
+                .None => continue,
+            }
+            let new_schema_entry = match map_lookup(new_entry, "schema") {
+                .Some(v) => v,
+                .None => continue,
+            }
             let esc = pointer_escape(me.key)
             let old_raw = "${old_holder_ptr}/content/${esc}/schema"
             let new_raw = "${new_holder_ptr}/content/${esc}/schema"
-            let old_ptr = resolve_pointer(old, old_raw) ?? old_raw.clone()
-            let new_ptr = resolve_pointer(new, new_raw) ?? new_raw.clone()
-            compare_root_type_nodes(old, new, op, code, old_ptr, new_ptr, 0, mut findings)
+            let old_schema_opt = resolve_ref_node(old, old_schema_entry, old_raw)
+            let new_schema_opt = resolve_ref_node(new, new_schema_entry, new_raw)
+            if old_schema_opt is .Some(old_schema) {
+                if new_schema_opt is .Some(new_schema) {
+                    let old_ptr = node_ref_ptr(old, old_schema_entry, old_raw)
+                    let new_ptr = node_ref_ptr(new, new_schema_entry, new_raw)
+                    compare_root_type_nodes(old, new, op, code, old_schema, new_schema, old_ptr, new_ptr, 0, mut findings)
+                }
+            }
         }
     }
 }
@@ -3738,20 +3885,17 @@ priv fn compare_root_type_nodes(
     new: Value,
     op: OpRef,
     code: str,
+    old_node: view Value,
+    new_node: view Value,
     old_ptr: str,
     new_ptr: str,
     level: u64,
     mut findings: Vec<Finding>,
 ) {
     if level > 8 { return }
-    let old_opt = pointer_get(old, old_ptr)
-    let new_opt = pointer_get(new, new_ptr)
-    if old_opt is .None || new_opt is .None { return }
-    let old_node = old_opt ?? .Null
-    let new_node = new_opt ?? .Null
     if !(old_node is .Map { .. }) || !(new_node is .Map { .. }) { return }
-    let old_type = str_or_empty(map_get(old_node, "type") ?? .Null)
-    let new_type = str_or_empty(map_get(new_node, "type") ?? .Null)
+    let old_type = str_or_empty(map_lookup(old_node, "type") ?? .Null)
+    let new_type = str_or_empty(map_lookup(new_node, "type") ?? .Null)
     if old_type.len() > 0 && new_type.len() > 0 && old_type != new_type {
         let verb = method_upper(op.method)
         let where_text = if code.len() == 0 { "request" } else { "response ${code}" }
@@ -3779,9 +3923,15 @@ priv fn compare_root_type_nodes(
         if old_items_opt is .Some(old_items) {
             if new_items_opt is .Some(new_items) {
                 if old_items != old_ptr || new_items != new_ptr {
-                    compare_root_type_nodes(
-                        old, new, op, code, old_items, new_items, level + 1, mut findings
-                    )
+                    let old_items_view_opt: Option<view Value> = pointer_view(old, old_items)
+                    let new_items_view_opt: Option<view Value> = pointer_view(new, new_items)
+                    if old_items_view_opt is .Some(old_iv) {
+                        if new_items_view_opt is .Some(new_iv) {
+                            compare_root_type_nodes(
+                                old, new, op, code, old_iv, new_iv, old_items, new_items, level + 1, mut findings
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -3809,10 +3959,10 @@ priv fn check_schema_root_enum_pair(
         !prefix.contains("anyOf[") {
         return
     }
-    let old_node = pointer_get(old, ou.pointer) ?? .Null
-    let new_node = pointer_get(new, nu.pointer) ?? .Null
-    let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
-    let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
+    let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
     if old_enum.len() == 0 || new_enum.len() == 0 { return }
     let missing: Vec<Value> = []
     for v in old_enum {
@@ -3861,11 +4011,11 @@ priv fn check_response_enum_added_pair(
         if found is .Some(np) {
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
-            let old_enum = enum_items(map_get(old_node, "enum") ?? .Null)
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
+            let old_enum = enum_items(map_lookup(old_node, "enum") ?? .Null)
             if old_enum.len() == 0 { continue }
-            let new_enum = enum_items(map_get(new_node, "enum") ?? .Null)
+            let new_enum = enum_items(map_lookup(new_node, "enum") ?? .Null)
             let added: Vec<Value> = []
             for v in new_enum {
                 if !enum_has(old_enum, v) { added.push(v.clone()) }
@@ -3905,13 +4055,13 @@ priv fn check_response_enum_added_pair(
 }
 
 priv fn fix_enum_restored_from_base(old: Value, move cur: Value, old_ptr: str, new_ptr: str) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
-    let old_enum_opt = map_get(old_node, "enum")
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let old_enum_opt = map_lookup(old_node, "enum")
     let new_opt = pointer_get(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
     let updated = match old_enum_opt {
-        .Some(ev) => map_set(new_node, "enum", ev),
+        .Some(ev) => map_set(new_node, "enum", ev.to_owned()),
         .None => new_node,
     }
     pointer_set(cur, new_ptr, updated)
@@ -3929,12 +4079,12 @@ priv fn fix_flag_restored_from_base(
     new_ptr: str,
     key: str,
 ) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
-    let new_opt = pointer_get(cur, new_ptr)
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let new_opt = pointer_view(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
-    let updated = match map_get(old_node, key) {
-        .Some(v) => map_set(new_node, key, v),
+    let updated = match map_lookup(old_node, key) {
+        .Some(v) => map_set(new_node, key, v.to_owned()),
         .None => map_remove(new_node, key),
     }
     pointer_set(cur, new_ptr, updated)
@@ -3958,8 +4108,8 @@ priv fn check_read_only_pair(
         if found is .Some(np) {
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
             if bool_field(old_node, "readOnly") { continue }
             if !bool_field(new_node, "readOnly") { continue }
             let raw_name = pe.name.clone()
@@ -4001,8 +4151,8 @@ priv fn check_write_only_pair(
         if found is .Some(np) {
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
             if bool_field(old_node, "writeOnly") { continue }
             if !bool_field(new_node, "writeOnly") { continue }
             let raw_name = pe.name.clone()
@@ -4027,9 +4177,9 @@ priv fn check_write_only_pair(
 }
 
 priv fn loosened_pattern_change(old_node: Value, new_node: Value) -> Option<ConstraintChange> {
-    let old_text = str_or_empty(map_get(old_node, "pattern") ?? .Null)
+    let old_text = str_or_empty(map_lookup(old_node, "pattern") ?? .Null)
     if old_text.len() == 0 { return .None }
-    let new_text = str_or_empty(map_get(new_node, "pattern") ?? .Null)
+    let new_text = str_or_empty(map_lookup(new_node, "pattern") ?? .Null)
     if new_text == old_text { return .None }
     let new_label = if new_text.len() == 0 { "(unset)" } else { new_text.clone() }
     .Some(ConstraintChange {
@@ -4046,7 +4196,7 @@ priv fn loosened_bound_change(
     key: str,
     lower: bool,
 ) -> Option<ConstraintChange> {
-    let old_v = match map_get(old_node, key) {
+    let old_v = match map_lookup(old_node, key) {
         .Some(v) => v,
         .None => return .None,
     }
@@ -4054,7 +4204,7 @@ priv fn loosened_bound_change(
         .Some(n) => n,
         .None => return .None,
     }
-    let new_opt = map_get(new_node, key)
+    let new_opt = map_lookup(new_node, key)
     let changed = match new_opt {
         .None => true,
         .Some(nv) => match number_of(nv) {
@@ -4070,7 +4220,7 @@ priv fn loosened_bound_change(
     .Some(ConstraintChange {
         key: key.clone(),
         had_old: true,
-        old_value: old_v.clone(),
+        old_value: old_v.to_owned(),
         label: "$key ${constraint_text(old_v)} -> $new_text",
     })
 }
@@ -4081,12 +4231,12 @@ priv fn loosened_exclusive_change(
     key: str,
     lower: bool,
 ) -> Option<ConstraintChange> {
-    let old_v = match map_get(old_node, key) {
+    let old_v = match map_lookup(old_node, key) {
         .Some(v) => v,
         .None => return .None,
     }
     if is_false_bool(old_v) { return .None }
-    let new_opt = map_get(new_node, key)
+    let new_opt = map_lookup(new_node, key)
     let changed = match new_opt {
         .None => true,
         .Some(nv) => {
@@ -4111,17 +4261,17 @@ priv fn loosened_exclusive_change(
     .Some(ConstraintChange {
         key: key.clone(),
         had_old: true,
-        old_value: old_v.clone(),
+        old_value: old_v.to_owned(),
         label: "$key ${constraint_text(old_v)} -> $new_text",
     })
 }
 
 priv fn loosened_multiple_of_change(old_node: Value, new_node: Value) -> Option<ConstraintChange> {
-    let old_v = match map_get(old_node, "multipleOf") {
+    let old_v = match map_lookup(old_node, "multipleOf") {
         .Some(v) => v,
         .None => return .None,
     }
-    let new_opt = map_get(new_node, "multipleOf")
+    let new_opt = map_lookup(new_node, "multipleOf")
     let changed = match new_opt {
         .None => true,
         .Some(nv) => nv != old_v && multiple_of_relaxed(old_v, nv),
@@ -4134,7 +4284,7 @@ priv fn loosened_multiple_of_change(old_node: Value, new_node: Value) -> Option<
     .Some(ConstraintChange {
         key: "multipleOf",
         had_old: true,
-        old_value: old_v.clone(),
+        old_value: old_v.to_owned(),
         label: "multipleOf ${constraint_text(old_v)} -> $new_text",
     })
 }
@@ -4180,8 +4330,8 @@ priv fn check_response_constraint_pair(
             let name = field_display(prefix, pe.name)
             let old_ptr = pe.pointer.clone()
             let new_ptr = np.pointer.clone()
-            let old_node = pointer_get(old, old_ptr) ?? .Null
-            let new_node = pointer_get(new, new_ptr) ?? .Null
+            let old_node = pointer_view(old, old_ptr) ?? .Null
+            let new_node = pointer_view(new, new_ptr) ?? .Null
             let changes = loosened_constraints(old_node, new_node)
             if changes.len() == 0 { continue }
             let labels: Vec<str> = []
@@ -4214,7 +4364,7 @@ priv fn fix_response_property_constraint_loosened(
     old_ptr: str,
     new_ptr: str,
 ) -> Value {
-    let old_node = pointer_get(old, old_ptr) ?? .Null
+    let old_node = pointer_view(old, old_ptr) ?? .Null
     let new_opt = pointer_get(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_node = new_opt ?? .Null
@@ -4228,7 +4378,7 @@ priv fn fix_response_property_constraint_loosened(
 
 priv fn content_media_keys(param: Value) -> Vec<str> {
     let out: Vec<str> = []
-    match map_get(param, "content") {
+    match map_lookup(param, "content") {
         .Some(content) => {
             if content is .Map { entries } {
                 for e in entries {
@@ -4260,8 +4410,8 @@ priv fn check_parameter_content_type_changed(
         for prev in old_params {
             let found = find_param(new_params, prev.name, prev.location)
             if found is .Some(np) {
-                let old_param = pointer_get(old, prev.pointer) ?? .Null
-                let new_param = pointer_get(new, np.pointer) ?? .Null
+                let old_param = pointer_view(old, prev.pointer) ?? .Null
+                let new_param = pointer_view(new, np.pointer) ?? .Null
                 let old_keys = content_media_keys(old_param)
                 if old_keys.len() == 0 { continue }
                 let new_keys = content_media_keys(new_param)
@@ -4297,13 +4447,13 @@ priv fn fix_parameter_content_type_changed(
     old_ptr: str,
     new_ptr: str,
 ) -> Value {
-    let old_param = pointer_get(old, old_ptr) ?? .Null
-    let new_opt = pointer_get(cur, new_ptr)
+    let old_param = pointer_view(old, old_ptr) ?? .Null
+    let new_opt = pointer_view(cur, new_ptr)
     if new_opt is .None { return cur }
     let new_param = new_opt ?? .Null
-    match map_get(old_param, "content") {
+    match map_lookup(old_param, "content") {
         .Some(old_content) => {
-            let updated0 = map_set(new_param, "content", old_content)
+            let updated0 = map_set(new_param, "content", old_content.to_owned())
             let updated = if !map_has(old_param, "schema") && map_has(updated0, "schema") {
                 map_remove(updated0, "schema")
             } else {
@@ -4323,66 +4473,92 @@ priv fn check_media_type_schema_removed(
 ) {
     for op in ops {
         let verb = method_upper(op.method)
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
+        let old_op_ptr = operation_pointer(op.old_path, op.method)
+        let new_op_ptr = operation_pointer(op.path, op.method)
         // request body media types
-        let old_rb_raw = "${operation_pointer(op.old_path, op.method)}/requestBody"
-        let new_rb_raw = "${operation_pointer(op.path, op.method)}/requestBody"
-        let old_rb_ptr = resolve_pointer(old, old_rb_raw) ?? old_rb_raw.clone()
-        let new_rb_ptr = resolve_pointer(new, new_rb_raw) ?? new_rb_raw.clone()
-        let old_rb = pointer_get(old, old_rb_ptr) ?? .Null
-        let new_rb = pointer_get(new, new_rb_ptr) ?? .Null
-        if old_rb is .Map { .. } && new_rb is .Map { .. } {
-            let old_content = map_get(old_rb, "content") ?? .Null
-            let new_content = map_get(new_rb, "content") ?? .Null
-            if old_content is .Map { entries } {
-                for me in entries {
-                    if me.key.starts_with("x-") { continue }
-                    if !(me.value is .Map { .. }) { continue }
-                    if !map_has(me.value, "schema") { continue }
-                    if !map_has(new_content, me.key) { continue }
-                    let new_entry = map_get(new_content, me.key) ?? .Null
-                    if !(new_entry is .Map { .. }) { continue }
-                    if map_has(new_entry, "schema") { continue }
-                    let esc = pointer_escape(me.key)
-                    let subject = "$verb ${op.path} request media type '${me.key}' schema removed"
-                    findings.push(Finding {
-                        rule: "media-type-schema-removed",
-                        severity: .Error,
-                        path: op.path.clone(),
-                        old_path: op.old_path.clone(),
-                        method: op.method.clone(),
-                        response_code: "",
-                        field: me.key.clone(),
-                        pointer: "${new_rb_ptr}/content/${esc}/schema",
-                        old_pointer: "${old_rb_ptr}/content/${esc}/schema",
-                        subject,
-                        message: "Request media type '${me.key}' of $verb ${op.path} no longer defines a schema; clients lose the typed body contract. Run `bloodoas fix` to restore it.",
-                    })
+        let old_rb_raw = "${old_op_ptr}/requestBody"
+        let new_rb_raw = "${new_op_ptr}/requestBody"
+        if map_lookup(old_op, "requestBody") is .Some(old_rb_entry) {
+            if map_lookup(new_op, "requestBody") is .Some(new_rb_entry) {
+                let old_rb_opt = resolve_ref_node(old, old_rb_entry, old_rb_raw)
+                let new_rb_opt = resolve_ref_node(new, new_rb_entry, new_rb_raw)
+                if old_rb_opt is .Some(old_rb) {
+                    if new_rb_opt is .Some(new_rb) {
+                        if old_rb is .Map { .. } && new_rb is .Map { .. } {
+                            let old_rb_ptr = node_ref_ptr(old, old_rb_entry, old_rb_raw)
+                            let new_rb_ptr = node_ref_ptr(new, new_rb_entry, new_rb_raw)
+                            let old_content = map_lookup(old_rb, "content") ?? .Null
+                            let new_content = map_lookup(new_rb, "content") ?? .Null
+                            if old_content is .Map { entries } {
+                                for me in entries {
+                                    if me.key.starts_with("x-") { continue }
+                                    if !(me.value is .Map { .. }) { continue }
+                                    if !map_has(me.value, "schema") { continue }
+                                    if !map_has(new_content, me.key) { continue }
+                                    let new_entry = map_lookup(new_content, me.key) ?? .Null
+                                    if !(new_entry is .Map { .. }) { continue }
+                                    if map_has(new_entry, "schema") { continue }
+                                    let esc = pointer_escape(me.key)
+                                    let subject = "$verb ${op.path} request media type '${me.key}' schema removed"
+                                    findings.push(Finding {
+                                        rule: "media-type-schema-removed",
+                                        severity: .Error,
+                                        path: op.path.clone(),
+                                        old_path: op.old_path.clone(),
+                                        method: op.method.clone(),
+                                        response_code: "",
+                                        field: me.key.clone(),
+                                        pointer: "${new_rb_ptr}/content/${esc}/schema",
+                                        old_pointer: "${old_rb_ptr}/content/${esc}/schema",
+                                        subject,
+                                        message: "Request media type '${me.key}' of $verb ${op.path} no longer defines a schema; clients lose the typed body contract. Run `bloodoas fix` to restore it.",
+                                    })
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         // response media types
-        let old_op = op_in(old, op.old_path, op.method)
-        let new_op = op_in(new, op.path, op.method)
-        let old_responses = map_get(old_op, "responses") ?? .Null
-        let new_responses = map_get(new_op, "responses") ?? .Null
+        let old_responses = map_lookup(old_op, "responses") ?? .Null
+        let new_responses = map_lookup(new_op, "responses") ?? .Null
         if old_responses is .Map { entries } {
             for re in entries {
                 if re.key.starts_with("x-") { continue }
-                if !map_has(new_responses, re.key) { continue }
-                let old_resp_ptr = resolved_response_ptr(old, op.old_path, op.method, re.key)
-                let new_resp_ptr = resolved_response_ptr(new, op.path, op.method, re.key)
-                let old_resp = pointer_get(old, old_resp_ptr) ?? .Null
-                let new_resp = pointer_get(new, new_resp_ptr) ?? .Null
+                let new_entry_opt = map_lookup(new_responses, re.key)
+                if new_entry_opt is .None { continue }
+                let new_entry = match new_entry_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
+                let old_resp_raw = "${old_op_ptr}/responses/${pointer_escape(re.key)}"
+                let new_resp_raw = "${new_op_ptr}/responses/${pointer_escape(re.key)}"
+                let old_resp_opt = resolve_ref_node(old, re.value, old_resp_raw)
+                let new_resp_opt = resolve_ref_node(new, new_entry, new_resp_raw)
+                if old_resp_opt is .None || new_resp_opt is .None { continue }
+                let old_resp = match old_resp_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
+                let new_resp = match new_resp_opt {
+                    .Some(v) => v,
+                    .None => continue,
+                }
                 if !(old_resp is .Map { .. }) || !(new_resp is .Map { .. }) { continue }
-                let old_content = map_get(old_resp, "content") ?? .Null
-                let new_content = map_get(new_resp, "content") ?? .Null
+                let old_resp_ptr = node_ref_ptr(old, re.value, old_resp_raw)
+                let new_resp_ptr = node_ref_ptr(new, new_entry, new_resp_raw)
+                let old_content = map_lookup(old_resp, "content") ?? .Null
+                let new_content = map_lookup(new_resp, "content") ?? .Null
                 if old_content is .Map { entries: ms } {
                     for me in ms {
                         if me.key.starts_with("x-") { continue }
                         if !(me.value is .Map { .. }) { continue }
                         if !map_has(me.value, "schema") { continue }
                         if !map_has(new_content, me.key) { continue }
-                        let new_entry = map_get(new_content, me.key) ?? .Null
+                        let new_entry = map_lookup(new_content, me.key) ?? .Null
                         if !(new_entry is .Map { .. }) { continue }
                         if map_has(new_entry, "schema") { continue }
                         let esc = pointer_escape(me.key)
@@ -4413,7 +4589,7 @@ priv fn fix_media_type_schema_removed(
     old_ptr: str,
     new_ptr: str,
 ) -> Value {
-    let old_schema_ptr = resolve_pointer(old, old_ptr) ?? old_ptr.clone()
+    let old_schema_ptr = resolve_pointer_view(old, old_ptr) ?? old_ptr.clone()
     let old_schema_opt = pointer_get(old, old_schema_ptr)
     if old_schema_opt is .None { return cur }
     let old_schema = old_schema_opt ?? .Null
