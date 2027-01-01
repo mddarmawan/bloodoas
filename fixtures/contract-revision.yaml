@@ -1,0 +1,57 @@
+openapi: 3.0.3
+info:
+  title: Contract surface
+  version: 1.1.0
+paths:
+  /items:
+    get:
+      summary: List items
+      parameters:
+        - name: filter
+          in: query
+          content:
+            application/xml:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+        - name: payload
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Items
+          headers:
+            X-Cache:
+              schema:
+                type: string
+                enum: [hit, miss, stale]
+            X-Mode:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  score:
+                    type: integer
+                    minimum: 5
+                    maximum: 200
+                    multipleOf: 1
+  /uploads:
+    post:
+      summary: Upload
+      requestBody:
+        required: true
+        content:
+          application/json: {}
+      responses:
+        '200':
+          description: Accepted
+          content:
+            application/json: {}
