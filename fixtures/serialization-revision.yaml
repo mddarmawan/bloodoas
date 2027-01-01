@@ -1,0 +1,50 @@
+openapi: 3.0.3
+info:
+  title: Serialization
+  version: 1.1.0
+paths:
+  /pets:
+    get:
+      operationId: listAllPets
+      summary: List pets
+      parameters:
+        - name: tags
+          in: query
+          style: spaceDelimited
+          explode: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: status
+          in: query
+          explode: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Pets
+  /pets/{petId}:
+    get:
+      summary: Get a pet
+      parameters:
+        - name: petId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Pet
+  /owners:
+    get:
+      operationId: listOwners
+      summary: List owners
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Owners

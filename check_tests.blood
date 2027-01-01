@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 39
+    assert all.len() == 44
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -257,7 +257,7 @@ test "billing revision trips enum, parameter and nullable rules" {
         let old = parse_document(fixture("fixtures/billing-base.yaml")?)?
         let new = parse_document(fixture("fixtures/billing-revision.yaml")?)?
         let findings = check_specs(old, new)
-        assert findings.len() == 4
+        assert findings.len() == 5
         assert findings[0].rule == "enum-values-removed"
         assert findings[0].subject == "POST /invoices request property 'tier' enum removed values: 3"
         assert findings[0].field == "tier"
@@ -269,6 +269,10 @@ test "billing revision trips enum, parameter and nullable rules" {
         assert findings[2].response_code == "200"
         assert findings[3].rule == "nullable-changed"
         assert findings[3].subject == "GET /invoices response 200 property 'coupon' is no longer nullable"
+        assert findings[4].rule == "response-property-enum-widened"
+        assert findings[4].field == "priority"
+        assert findings[4].subject == "GET /invoices response 200 property 'priority' enum widened: 30"
+        assert findings[4].response_code == "200"
     }
 }
 
@@ -277,7 +281,7 @@ test "fix repairs enum, parameter and nullable rules and re-checks green" {
         let old = parse_document(fixture("fixtures/billing-base.yaml")?)?
         let new = parse_document(fixture("fixtures/billing-revision.yaml")?)?
         let result = fix_specs(old, new)
-        assert result.applied.len() == 4
+        assert result.applied.len() == 5
         assert check_specs(old, result.fixed).len() == 0
         let text = yaml_emit(result.fixed)
         let reparsed = parse_document(text)?
@@ -300,7 +304,9 @@ test "fix repairs enum, parameter and nullable rules and re-checks green" {
 
         let priority = pointer_get(reparsed, "/paths/~1invoices/get/responses/200/content/application~1json/schema/properties/priority") ?? .Null
         let priority_enum = enum_items(map_get(priority, "enum") ?? .Null)
-        assert priority_enum.len() == 3
+        assert priority_enum.len() == 2
+        assert enum_has(priority_enum, .Int { n: 10 })
+        assert enum_has(priority_enum, .Int { n: 20 })
     }
 }
 
@@ -1633,5 +1639,219 @@ test "identical scheme specs produce no findings" {
         let old = parse_document(fixture("fixtures/scheme-base.yaml")?)?
         let new = parse_document(fixture("fixtures/scheme-base.yaml")?)?
         assert check_specs(old, new).len() == 0
+    }
+}
+
+test "serialization revision trips operationId and parameter serialization rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/serialization-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/serialization-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 5
+
+        assert findings[0].rule == "operation-id-changed"
+        assert findings[0].field == "operationId"
+        assert findings[0].subject == "GET /pets operationId changed (listPets -> listAllPets)"
+
+        assert findings[1].rule == "operation-id-changed"
+        assert findings[1].subject == "GET /pets/{petId} operationId removed (getPet)"
+
+        assert findings[2].rule == "operation-id-changed"
+        assert findings[2].subject == "GET /owners operationId added (listOwners)"
+
+        assert findings[3].rule == "parameter-serialization-changed"
+        assert findings[3].field == "tags"
+        assert findings[3].subject == "GET /pets parameter 'tags' (query) serialization changed: style form -> spaceDelimited, explode true -> false"
+
+        assert findings[4].rule == "parameter-serialization-changed"
+        assert findings[4].field == "status"
+        assert findings[4].subject == "GET /pets parameter 'status' (query) serialization changed: explode true -> false"
+    }
+}
+
+test "fix repairs operationId and parameter serialization findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/serialization-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/serialization-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 5
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let list_id = pointer_get(reparsed, "/paths/~1pets/get/operationId") ?? .Null
+        assert list_id == .Str { s: "listPets" }
+        let pet_op = pointer_get(reparsed, "/paths/~1pets~1{petId}/get") ?? .Null
+        assert map_get(pet_op, "operationId") == .Some(.Str { s: "getPet" })
+        let owners_op = pointer_get(reparsed, "/paths/~1owners/get") ?? .Null
+        assert map_has(owners_op, "operationId") == false
+
+        let tags = pointer_get(reparsed, "/paths/~1pets/get/parameters/0") ?? .Null
+        assert map_get(tags, "style") == .Some(.Str { s: "form" })
+        assert map_get(tags, "explode") == .Some(.Bool { b: true })
+        let status = pointer_get(reparsed, "/paths/~1pets/get/parameters/1") ?? .Null
+        assert map_has(status, "style") == false
+        assert map_has(status, "explode") == false
+    }
+}
+
+test "parameter serialization defaults match omitted fields" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      parameters:",
+        "        - name: tags",
+        "          in: query",
+        "          schema: { type: array, items: { type: string } }",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /pets:",
+        "    get:",
+        "      parameters:",
+        "        - name: tags",
+        "          in: query",
+        "          style: form",
+        "          explode: true",
+        "          schema: { type: array, items: { type: string } }",
+        "      responses:",
+        "        '200': { description: ok }",
+    ], "\n"))?
+    assert check_specs(old, new).len() == 0
+}
+
+test "root schema revision trips type, root enum and response enum rules" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/rootschema-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/rootschema-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 4
+
+        assert findings[0].rule == "schema-type-changed"
+        assert findings[0].field == ""
+        assert findings[0].response_code == ""
+        assert findings[0].subject == "POST /reports request schema type changed (object -> array)"
+
+        assert findings[1].rule == "schema-type-changed"
+        assert findings[1].field == "items"
+        assert findings[1].response_code == "200"
+        assert findings[1].subject == "GET /tags response 200 schema items type changed (string -> integer)"
+
+        assert findings[2].rule == "schema-enum-values-removed"
+        assert findings[2].field == ""
+        assert findings[2].response_code == "200"
+        assert findings[2].subject == "GET /status response 200 schema enum removed values: published"
+
+        assert findings[3].rule == "response-property-enum-widened"
+        assert findings[3].field == "state"
+        assert findings[3].response_code == "201"
+        assert findings[3].subject == "POST /reports response 201 property 'state' enum widened: cancelled"
+    }
+}
+
+test "fix repairs root schema findings and re-checks green" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/rootschema-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/rootschema-revision.yaml")?)?
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 4
+        assert check_specs(old, result.fixed).len() == 0
+        let text = yaml_emit(result.fixed)
+        let reparsed = parse_document(text)?
+        assert check_specs(old, reparsed).len() == 0
+
+        let request_schema = pointer_get(reparsed, "/paths/~1reports/post/requestBody/content/application~1json/schema") ?? .Null
+        assert map_get(request_schema, "type") == .Some(.Str { s: "object" })
+        assert map_has(request_schema, "properties")
+        let items = pointer_get(reparsed, "/paths/~1tags/get/responses/200/content/application~1json/schema/items") ?? .Null
+        assert map_get(items, "type") == .Some(.Str { s: "string" })
+        let status_enum = pointer_get(reparsed, "/paths/~1status/get/responses/200/content/application~1json/schema/enum") ?? .Null
+        let status_items = enum_items(status_enum)
+        assert status_items.len() == 2
+        assert enum_has(status_items, .Str { s: "published" })
+        let state = pointer_get(reparsed, "/paths/~1reports/post/responses/201/content/application~1json/schema/properties/state") ?? .Null
+        let state_enum = enum_items(map_get(state, "enum") ?? .Null)
+        assert state_enum.len() == 2
+        assert !enum_has(state_enum, .Str { s: "cancelled" })
+    }
+}
+
+test "root enum rule covers request schemas and top-level array items" {
+    let old = parse_document(std.text.join([
+        "paths:",
+        "  /jobs:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: string",
+        "              enum: [queued, done]",
+        "      responses:",
+        "        '204': { description: ok }",
+        "  /tags:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: tags",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: array",
+        "                items:",
+        "                  type: string",
+        "                  enum: [a, b]",
+    ], "\n"))?
+    let new = parse_document(std.text.join([
+        "paths:",
+        "  /jobs:",
+        "    post:",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            schema:",
+        "              type: string",
+        "              enum: [queued]",
+        "      responses:",
+        "        '204': { description: ok }",
+        "  /tags:",
+        "    get:",
+        "      responses:",
+        "        '200':",
+        "          description: tags",
+        "          content:",
+        "            application/json:",
+        "              schema:",
+        "                type: array",
+        "                items:",
+        "                  type: string",
+        "                  enum: [a]",
+    ], "\n"))?
+    let findings = check_specs(old, new)
+    assert findings.len() == 2
+    assert findings[0].rule == "schema-enum-values-removed"
+    assert findings[0].subject == "POST /jobs request schema enum removed values: done"
+    assert findings[1].rule == "schema-enum-values-removed"
+    assert findings[1].subject == "GET /tags response 200 schema enum removed values: b"
+    let result = fix_specs(old, new)
+    assert result.applied.len() == 2
+    assert check_specs(old, result.fixed).len() == 0
+    let reparsed = parse_document(yaml_emit(result.fixed))?
+    assert enum_items(pointer_get(reparsed, "/paths/~1jobs/post/requestBody/content/application~1json/schema/enum") ?? .Null).len() == 2
+    assert enum_items(pointer_get(reparsed, "/paths/~1tags/get/responses/200/content/application~1json/schema/items/enum") ?? .Null).len() == 2
+}
+
+test "identical serialization and root schema specs produce no findings" {
+    provide { std.sys.Host } {
+        let old_ser = parse_document(fixture("fixtures/serialization-base.yaml")?)?
+        let new_ser = parse_document(fixture("fixtures/serialization-base.yaml")?)?
+        assert check_specs(old_ser, new_ser).len() == 0
+        let old_root = parse_document(fixture("fixtures/rootschema-base.yaml")?)?
+        let new_root = parse_document(fixture("fixtures/rootschema-base.yaml")?)?
+        assert check_specs(old_root, new_root).len() == 0
     }
 }

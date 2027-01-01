@@ -119,6 +119,11 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_security_scheme_credentials_changed(),
         rule_security_scheme_endpoint_changed(),
         rule_response_header_enum_values_removed(),
+        rule_operation_id_changed(),
+        rule_parameter_serialization_changed(),
+        rule_schema_type_changed(),
+        rule_schema_enum_values_removed(),
+        rule_response_property_enum_widened(),
     ]
 }
 
@@ -1104,5 +1109,122 @@ priv fn rule_response_header_enum_values_removed() -> RuleInfo {
         why: "Clients that switch on documented header values, such as cache status or rate limit tiers, lose cases they were built to handle.",
         fix: "`bloodoas fix` adds the removed values back to the header schema's `enum` list, keeping values the revision added.",
         example: example_response_header_enum_values_removed(),
+    }
+}
+
+priv fn example_operation_id_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  GET /pets:",
+        "    operationId: listPets",
+        "revision:",
+        "  GET /pets:",
+        "    operationId: listAllPets",
+        "",
+        "result: GET /pets operationId changed (listPets -> listAllPets) (breaking).",
+    ], "\n")
+}
+
+priv fn rule_operation_id_changed() -> RuleInfo {
+    RuleInfo {
+        id: "operation-id-changed",
+        title: "Operation ID changed",
+        severity: .Error,
+        what: "An operation's `operationId` changed, was removed, or was added where the base spec had none.",
+        why: "Generated SDKs and clients name methods and types after `operationId`. Renaming, dropping or adding it changes those names and breaks existing call sites even though the HTTP contract is unchanged.",
+        fix: "`bloodoas fix` restores the base spec's `operationId` on the operation, or removes it when the base spec had none.",
+        example: example_operation_id_changed(),
+    }
+}
+
+priv fn example_parameter_serialization_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  parameter tags (query): { style: form, explode: true }",
+        "revision:",
+        "  parameter tags (query): { style: spaceDelimited, explode: false }",
+        "",
+        "result: GET /pets parameter 'tags' (query) serialization changed: style form -> spaceDelimited, explode true -> false (breaking).",
+    ], "\n")
+}
+
+priv fn rule_parameter_serialization_changed() -> RuleInfo {
+    RuleInfo {
+        id: "parameter-serialization-changed",
+        title: "Parameter serialization changed",
+        severity: .Error,
+        what: "A parameter's `style` or `explode` setting changed, including effective defaults when either field is omitted.",
+        why: "Clients encode query, path, header and cookie values according to `style` and `explode`. A different setting changes how arrays, objects and repeated values are written and parsed, so requests that worked before are rejected or misread.",
+        fix: "`bloodoas fix` restores the base spec's `style` and `explode` values on the parameter, or removes them when the base spec relied on the default.",
+        example: example_parameter_serialization_changed(),
+    }
+}
+
+priv fn example_schema_type_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  response schema: { type: object, properties: { id: { type: string } } }",
+        "revision:",
+        "  response schema: { type: array, items: { type: object } }",
+        "",
+        "result: GET /items response 200 schema type changed (object -> array) (breaking).",
+    ], "\n")
+}
+
+priv fn rule_schema_type_changed() -> RuleInfo {
+    RuleInfo {
+        id: "schema-type-changed",
+        title: "Root schema type changed",
+        severity: .Error,
+        what: "The `type` of a request or response body schema, or of its array `items` schema, differs from the base spec, for example object to array or array items from string to integer.",
+        why: "Clients serialize request bodies and decode response bodies by the schema's root type. Changing between object, array and primitive shapes, or changing array item types, breaks serialization and parsing across the whole body.",
+        fix: "`bloodoas fix` restores the base spec's schema at the changed root or items position.",
+        example: example_schema_type_changed(),
+    }
+}
+
+priv fn example_schema_enum_values_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  response schema: { type: string, enum: [draft, published] }",
+        "revision:",
+        "  response schema: { type: string, enum: [draft] }",
+        "",
+        "result: GET /status response 200 schema enum removed values: published (breaking).",
+    ], "\n")
+}
+
+priv fn rule_schema_enum_values_removed() -> RuleInfo {
+    RuleInfo {
+        id: "schema-enum-values-removed",
+        title: "Root schema enum values removed",
+        severity: .Error,
+        what: "An enum on a request or response body's root schema, array item schema or union branch root no longer allows one or more values that the base spec allowed.",
+        why: "Clients that send a removed value in the body get a validation error, and clients that expect a response value or variant no longer match the contract.",
+        fix: "`bloodoas fix` adds the removed values back to the schema's `enum` list while keeping any values the revision added.",
+        example: example_schema_enum_values_removed(),
+    }
+}
+
+priv fn example_response_property_enum_widened() -> str {
+    std.text.join([
+        "base spec:",
+        "  response property state: { type: string, enum: [open, closed] }",
+        "revision:",
+        "  response property state: { type: string, enum: [open, closed, cancelled] }",
+        "",
+        "result: POST /reports response 201 property 'state' enum widened: cancelled (breaking).",
+    ], "\n")
+}
+
+priv fn rule_response_property_enum_widened() -> RuleInfo {
+    RuleInfo {
+        id: "response-property-enum-widened",
+        title: "Response property enum widened",
+        severity: .Error,
+        what: "An enum on a response property allows values the base spec did not document, either by adding values or by dropping the enum entirely.",
+        why: "Clients generated from the base spec often decode response enums strictly or switch exhaustively. New values they have no case for can fail decoding or hit unknown branches.",
+        fix: "`bloodoas fix` restores the base spec's `enum` list on the response property, removing values the revision added.",
+        example: example_response_property_enum_widened(),
     }
 }
