@@ -5,7 +5,9 @@
 > `response-additional-properties-widened`, `response-header-constraint-loosened`,
 > `union-branch-added`, `response-body-became-nullable`, `request-body-nullable-changed`,
 > `parameter-nullable-changed`) and extends existing constraint rules with array/object bounds and
-> `uniqueItems`. The remaining recommendations stay as the backlog.
+> `uniqueItems`. BloodOAS 0.21.0 adds parameter object property rules (`parameter-property-*`),
+> OpenAPI 3.1 `type-list-narrowed`/`type-list-widened` and `request-body-enum-added`, bringing the
+> total to 66 rules. The remaining recommendations stay as the backlog.
 
 This document compares BloodOAS's 50 rules with the public breaking-change and changelog check catalogue of oasdiff 1.46.0. It is an inventory, not a promise that every oasdiff check belongs in BloodOAS.
 
