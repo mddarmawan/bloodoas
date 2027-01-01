@@ -62,6 +62,32 @@ command: `blood build -o bloodoas` (on Windows use `blood build --target windows
 The [demo repository](https://github.com/mddarmawan/bloodoas-demo) runs the GitHub Action next to
 `oasdiff` and `openapi-changes` on real pull requests.
 
+## VS Code diagnostics
+
+The VS Code extension lives in [`editors/vscode/`](editors/vscode/README.md). It compares an open
+or saved OpenAPI YAML/JSON file against the same path at a git base ref and publishes BloodOAS
+findings in the Problems panel, with the rule id and message, approximate line locations, and an
+**Output** channel named `BloodOAS`.
+
+```sh
+cd editors/vscode
+code --extensionDevelopmentPath="$PWD" /path/to/your/api-repo
+# or package and install
+npx @vscode/vsce package
+code --install-extension bloodoas-vscode-0.19.0.vsix
+```
+
+The extension needs the native `bloodoas` CLI (0.19.0 or compatible) and `git` on `PATH`. The npm
+WebAssembly CLI does not support git refs or policy/bless files. Settings: `bloodoas.path`
+(default `bloodoas`), `bloodoas.failOn` (default `error`), `bloodoas.baseRef` (default `HEAD`).
+Commands: **BloodOAS: Check Current File**, **BloodOAS: Fix Against Base Ref** (dry-run preview
+and confirmation before rewriting the file as YAML), and **BloodOAS: Clear Diagnostics**. Checks
+run on open, debounced save, settings change and manual command; new or untracked files show no
+diagnostics. Locations are approximate because BloodOAS reports JSON Pointers rather than
+line/column; see [`editors/vscode/README.md`](editors/vscode/README.md) for limitations and tests
+(`cd editors/vscode && node --test`, with `BLOODOAS_BIN` set to include the real-CLI integration
+test).
+
 ## What BloodOAS adds
 
 Mature tools already report breaking changes (`oasdiff`, `openapi-changes`, `openapi-diff`,
@@ -443,6 +469,7 @@ Project layout:
 | `npm/` | `bloodoas` npm package: WASM binary, JS API for Node.js and browsers, CLI, smoke tests |
 | `install.sh` | curl installer with SHA-256 verification against the release checksums |
 | `install.ps1` | PowerShell installer for Windows x64 with SHA-256 verification |
+| `editors/vscode/` | VS Code extension with Problems panel diagnostics, check and fix commands |
 | `scripts/build-wasm.sh` | Builds `npm/dist/bloodoas.wasm` for the npm package |
 | `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)), generated stat graphics (`pictures/`) and the browser playground (`playground.html`, `bloodoas.wasm`) |
 

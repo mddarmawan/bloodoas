@@ -11,7 +11,7 @@ git refs or policy files, so it cannot back the extension.
 ## Requirements
 
 - VS Code 1.85 or newer.
-- The native BloodOAS 0.18.0 (or compatible) executable on `PATH`, or `bloodoas.path` set to its
+- The native BloodOAS 0.19.0 (or compatible) executable on `PATH`, or `bloodoas.path` set to its
   absolute path. Build it from a checkout with `blood build -o bloodoas` or install a release
   binary from the BloodOAS repository.
 - `git` on `PATH`.
@@ -31,7 +31,7 @@ trigger a check.
 ```sh
 cd editors/vscode
 npx @vscode/vsce package
-code --install-extension bloodoas-vscode-0.18.0.vsix
+code --install-extension bloodoas-vscode-0.19.0.vsix
 ```
 
 The package contains plain JavaScript and has no runtime dependencies beyond VS Code and Node
@@ -105,11 +105,11 @@ node --test
 ```
 
 The integration test runs against a real binary and a temporary git repository. Enable it by
-pointing `BLOODAAS_BIN` at a native `bloodoas` build; it is skipped otherwise:
+pointing `BLOODOAS_BIN` at a native `bloodoas` build; it is skipped otherwise:
 
 ```sh
 blood build -o /tmp/bloodoas
-BLOODAAS_BIN=/tmp/bloodoas node --test
+BLOODOAS_BIN=/tmp/bloodoas node --test
 ```
 
 ## Limitations

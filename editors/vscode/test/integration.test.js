@@ -9,10 +9,10 @@ const { execFileSync } = require("node:child_process");
 const { checkDocument, runFixCommand, resolveGitContext } = require("../lib/runner");
 const { buildDiagnosticData } = require("../lib/core");
 
-const BLOODAAS_BIN = process.env.BLOODAAS_BIN;
+const BLOODOAS_BIN = process.env.BLOODOAS_BIN;
 const skip =
-  !BLOODAAS_BIN || !fs.existsSync(BLOODAAS_BIN)
-    ? "set BLOODAAS_BIN to the native bloodoas executable to run integration tests"
+  !BLOODOAS_BIN || !fs.existsSync(BLOODOAS_BIN)
+    ? "set BLOODOAS_BIN to the native bloodoas executable to run integration tests"
     : false;
 
 const BASE_SPEC = `openapi: 3.1.0
@@ -86,7 +86,7 @@ test("real CLI checks and fixes a spec in a temporary git repository", { skip },
     const revisionText = fs.readFileSync(specPath, "utf8");
 
     const result = await checkDocument({
-      cliPath: BLOODAAS_BIN,
+      cliPath: BLOODOAS_BIN,
       filePath: specPath,
       workspaceDir: repo,
       documentText: revisionText,
@@ -111,7 +111,7 @@ test("real CLI checks and fixes a spec in a temporary git repository", { skip },
     );
 
     const neverResult = await checkDocument({
-      cliPath: BLOODAAS_BIN,
+      cliPath: BLOODOAS_BIN,
       filePath: specPath,
       workspaceDir: repo,
       documentText: revisionText,
@@ -125,7 +125,7 @@ test("real CLI checks and fixes a spec in a temporary git repository", { skip },
     const untrackedPath = path.join(repo, "api", "new.yaml");
     fs.writeFileSync(untrackedPath, BASE_SPEC);
     const untracked = await checkDocument({
-      cliPath: BLOODAAS_BIN,
+      cliPath: BLOODOAS_BIN,
       filePath: untrackedPath,
       workspaceDir: repo,
       documentText: BASE_SPEC,
@@ -141,7 +141,7 @@ test("real CLI checks and fixes a spec in a temporary git repository", { skip },
     assert.equal(context.ok, true);
 
     const dryRun = await runFixCommand({
-      cliPath: BLOODAAS_BIN,
+      cliPath: BLOODOAS_BIN,
       gitRoot: context.gitRoot,
       baseRef: "HEAD",
       relativePath: context.relativePath,
@@ -151,7 +151,7 @@ test("real CLI checks and fixes a spec in a temporary git repository", { skip },
     assert.match(dryRun.stdout, /would fix:/);
 
     const applied = await runFixCommand({
-      cliPath: BLOODAAS_BIN,
+      cliPath: BLOODOAS_BIN,
       gitRoot: context.gitRoot,
       baseRef: "HEAD",
       relativePath: context.relativePath,
@@ -163,7 +163,7 @@ test("real CLI checks and fixes a spec in a temporary git repository", { skip },
 
     const fixedText = fs.readFileSync(specPath, "utf8");
     const fixed = await checkDocument({
-      cliPath: BLOODAAS_BIN,
+      cliPath: BLOODOAS_BIN,
       filePath: specPath,
       workspaceDir: repo,
       documentText: fixedText,
