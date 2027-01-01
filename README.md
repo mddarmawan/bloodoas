@@ -14,7 +14,7 @@ your specs anywhere.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/stats-dark.svg">
-    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 3.8 ms and the 8.3 MB Stripe spec in 417 ms, uses 79.0 MB peak memory and ships as a 1.11 MB binary: 3.5x, 3.6x, 7.9x and 34x better than oasdiff.">
+    <img src="docs/pictures/stats-light.svg" width="100%" alt="BloodOAS checks the Petstore fixture in 4.2 ms and the 8.3 MB Stripe spec in 508 ms, uses 78.8 MB peak memory and ships as a 1.17 MB binary: 3.1x, 3.0x, 7.5x and 32x better than oasdiff.">
   </picture>
 </p>
 
@@ -24,11 +24,11 @@ your specs anywhere.
   <code>bench/run.sh</code> reproduces it
 </p>
 
-> **Status: early (0.18.0).** Thirty-nine rules, `check` / `explain` / `fix` / `bless` / `rules`
+> **Status: early (0.19.0).** Forty-four rules, `check` / `explain` / `fix` / `bless` / `rules`
 > commands, specs from files or git refs, multi-file specs with external `$ref` bundling, `allOf`
 > schema composition, path template normalization, a policy file, `bloodoas.bless.yaml` for
 > accepted breaks with an expiry, text/JSON/SARIF/GitHub/Markdown output, PR comments from the
-> GitHub Action, curl, Homebrew and npm (WASM) installs, a browser playground, 104 tests, and a
+> GitHub Action, curl, Homebrew, PowerShell and npm (WASM) installs, a browser playground, 121 tests, and a
 > reproducible benchmark against `oasdiff` and `openapi-changes`. See [Roadmap](#roadmap) for what
 > is not here yet.
 
@@ -43,6 +43,9 @@ npx bloodoas check base.yaml openapi.yaml
 
 # Homebrew tap: macOS arm64, Linux x64 and arm64
 brew install mddarmawan/tap/bloodoas
+
+# PowerShell installer (Windows x64): verifies SHA-256 and installs to %LOCALAPPDATA%\Programs\bloodoas\bin
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 Try the [browser playground](https://mddarmawan.github.io/bloodoas/playground.html): paste two specs
@@ -50,9 +53,13 @@ and get findings plus a fixed revision, with everything running client-side in W
 
 The npm package lives at [npmjs.com/package/bloodoas](https://www.npmjs.com/package/bloodoas). Release
 binaries and the npm tarball are attached to each
-[release](https://github.com/mddarmawan/bloodoas/releases/latest). Building from source takes one
-command: `blood build -o bloodoas`. The
-[demo repository](https://github.com/mddarmawan/bloodoas-demo) runs the GitHub Action next to
+[release](https://github.com/mddarmawan/bloodoas/releases/latest). Windows x64 binaries are
+published as `bloodoas-windows-x64.exe` with an entry in `SHA256SUMS.txt`; see
+[`docs/WINDOWS.md`](docs/WINDOWS.md) for Windows installation, usage and the PowerShell installer.
+Releases published before the Windows build job was added do not include the Windows asset, so pass
+`version` to the GitHub Action with a release that includes it. Building from source takes one
+command: `blood build -o bloodoas` (on Windows use `blood build --target windows-x64 -o bloodoas-windows-x64.exe`).
+The [demo repository](https://github.com/mddarmawan/bloodoas-demo) runs the GitHub Action next to
 `oasdiff` and `openapi-changes` on real pull requests.
 
 ## What BloodOAS adds
@@ -75,10 +82,10 @@ project's own docs. Method, inputs and caveats: [`docs/SPEED.md`](docs/SPEED.md)
 | | **BloodOAS** | [oasdiff](https://github.com/oasdiff/oasdiff) 1.46.0 | [openapi-changes](https://github.com/pb33f/openapi-changes) 0.6.0 |
 |---|---|---|---|
 | **Written in / runtime** | **Blood, single native binary** | Go, single binary | Go, single binary |
-| **Binary size** | **1.11 MB** | 37.9 MB | 56.3 MB |
-| **Petstore fixture (median)** | **3.8 ms** | 13.4 ms | 29.2 ms |
-| **Stripe spec, 8.3 MB (median)** | **417 ms** | 1512 ms | 694 ms |
-| **Peak memory on Stripe** | **79.0 MB** | 621 MB | 629 MB |
+| **Binary size** | **1.17 MB** | 37.9 MB | 56.3 MB |
+| **Petstore fixture (median)** | **4.2 ms** | 13.2 ms | 29.1 ms |
+| **Stripe spec, 8.3 MB (median)** | **508 ms** | 1510 ms | 698 ms |
+| **Peak memory on Stripe** | **78.8 MB** | 591 MB | 629 MB |
 | **Writes a backward-compatible revision** | **Yes (`bloodoas fix`)** | No | No |
 | **Per-rule explanation offline** | **Yes (`bloodoas explain`)** | Hosted docs | Docs and rules file |
 | **Accept a break with reason + expiry** | **Yes (`bloodoas bless`)** | Ignore list | Rules file |
@@ -98,10 +105,10 @@ from the same results file by `python3 bench/make_stats.py`.
 
 | Spec pair | BloodOAS | oasdiff 1.46.0 | openapi-changes 0.6.0 |
 |---|---:|---:|---:|
-| Petstore fixture (1 KB, 4 operations), median | **3.8 ms** | 13.4 ms | 29.2 ms |
-| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **416.8 ms** | 1511.8 ms | 693.8 ms |
-| Stripe, peak RSS | **79.0 MB** | 621.1 MB | 628.9 MB |
-| Binary size | **1.11 MB** | 37.88 MB | 56.34 MB |
+| Petstore fixture (1 KB, 4 operations), median | **4.2 ms** | 13.2 ms | 29.1 ms |
+| Stripe OpenAPI 3 (8.3 MB, 431 paths), median | **507.8 ms** | 1509.6 ms | 697.6 ms |
+| Stripe, peak RSS | **78.8 MB** | 590.9 MB | 629.2 MB |
+| Binary size | **1.17 MB** | 37.88 MB | 56.34 MB |
 
 The tools do not run identical rule sets: `oasdiff breaking` and `openapi-changes report`
 implement different checks and output formats. The table compares the cost of loading and
@@ -114,7 +121,9 @@ structural equality pass. 0.16.0 adds six rules and parameter content support, a
 six more rules for headers, discriminator mappings and OAuth2 flows plus response range coverage;
 the binary grows to 1.10 MB and Stripe runs in 423 ms in that run. 0.18.0 adds three more rules
 for security credentials and endpoints and response header enums; the binary grows to 1.11 MB and
-Stripe runs in 417 ms in this run, within the observed range. Builds before 0.5.0 scanned each operation's schemas once per
+Stripe runs in 417 ms in that run. 0.19.0 adds five rules, deterministic path pairing and bundled
+ref rebasing; the binary grows to 1.17 MB and Stripe runs in 508 ms in this run, within the
+observed range. Builds before 0.5.0 scanned each operation's schemas once per
 rule; 0.5.0 consolidated that into one traversal, 0.6.0 added `allOf` merging, 0.7.0 cached the
 schema checks per operation and built path matching tables once, and 0.12.0 added the media-type
 rule, 0.13.0 adds external `$ref` bundling (a quick text scan on single-file specs), 0.13.1
@@ -124,8 +133,11 @@ body removal, 0.15.0 walks nested object and array item schemas, pairs `oneOf`/`
 and adds `union-branch-removed` (24 total), and 0.16.0 adds security scheme and requirement rules,
 request enum restrictions, `additionalProperties` tightening and parameter `content` schema
 support (30 total), and 0.17.0 adds six rules for response header schemas, discriminator mappings
-and OAuth2 flows and scopes plus response range coverage (36 total), and 0.18.0 adds scheme
-credential and endpoint rules plus response header enum removal (39 total). Rerun the benchmark on your own hardware before trusting a
+and OAuth2 flows and scopes plus response range coverage (36 total), 0.18.0 adds scheme
+credential and endpoint rules plus response header enum removal (39 total), and 0.19.0 adds
+operation id, parameter serialization, root schema type and enum rules plus response property
+enum widening (44 total), deterministic path pairing, bundled/unbundled fix ref rebasing and
+Windows x64 release binaries. Rerun the benchmark on your own hardware before trusting a
 ratio.
 
 ## Try it in 30 seconds
@@ -245,6 +257,11 @@ bloodoas bless --list [--file FILE]          list accepted breaking changes
 | `security-scheme-credentials-changed` | error | A referenced scheme changes `in` or `name` for `apiKey`, or `scheme` for `http` | Restores the changed field from the base scheme definition |
 | `security-scheme-endpoint-changed` | error | An OAuth2 flow changes or removes `authorizationUrl`, `tokenUrl` or `refreshUrl`, or an OpenID Connect scheme changes `openIdConnectUrl` | Restores the changed or removed endpoint from the base spec |
 | `response-header-enum-values-removed` | error | A response header schema enum no longer allows documented values | Adds the removed values back to the header schema enum, keeping new values |
+| `operation-id-changed` | error | An operation's `operationId` changes, is removed, or is added where the base spec had none | Restores the base `operationId` on the operation, or removes it when the base spec had none |
+| `parameter-serialization-changed` | error | A parameter's `style` or `explode` changes, including effective defaults when omitted | Restores the base `style` and `explode` values, or removes them when the base spec relied on the default |
+| `schema-type-changed` | error | A request or response root schema type changes, or an array `items` root type changes | Restores the base schema at the changed root or items position |
+| `schema-enum-values-removed` | error | A root schema, array item schema or union branch root enum no longer allows values the base spec allowed | Adds the removed values back to the schema's `enum` list, keeping values the revision added |
+| `response-property-enum-widened` | error | A response property enum adds values the base spec did not document, or drops the enum restriction | Restores the base `enum` list on the response property, removing added values |
 
 Run `./bloodoas explain <rule-id>` for the full explanation and example.
 
@@ -260,16 +277,21 @@ checked recursively and missing branches are reported as `union-branch-removed`.
 schemas are walked once per operation root so self-references terminate. Parameter rules merge path-item and operation parameters, with
 the operation parameter winning when both define the same name and location. A parameter that
 keeps its name but changes location is reported once as `parameter-location-changed` instead of a
-removal plus a new required parameter. Paths pair exactly
-first, then by template: `/pets/{id}` and `/pets/{petId}` are the same operation, so renaming a
-path parameter is not reported as a removed operation. Findings use the revision path, and fixes
-write into the revision path. Enum rules compare string, integer and boolean values. Nullability
+removal plus a new required parameter. Paths pair by exact path first, then by normalized
+template only when the remaining old and revision paths for that shape are unique; ambiguous
+template collisions are left unpaired so matching never guesses between revision paths. A
+unique rename such as `/pets/{id}` to `/pets/{petId}` stays paired. Operation ids, parameter
+`style`/`explode` serialization (with OpenAPI defaults), root schema types, root schema enums
+and response property enum widening are checked as well. Findings use the revision path, and
+fixes write into the revision path. Enum rules compare string, integer and boolean values. Nullability
 is recognized from `nullable: true` (OpenAPI 3.0) and from type lists that include `null`
 (OpenAPI 3.1). Content maps are compared media type by media type, so dropping `application/xml`
 or `text/plain` is reported as `media-type-removed`. External `$ref` files (`./common.yaml#/components/schemas/Pet`)
 are loaded relative to the spec, or from the same git ref for `ref:path` inputs, rewritten to
 local pointers under the `x-bloodoas-bundle` extension, and checked like local schemas; chained
-files and `allOf` branches from other files work too. Response headers, parameter schemas
+files and `allOf` branches from other files work too; fixing a bundled spec against an inline
+spec (or the reverse) rebases imported `$ref` pointers so restored nodes resolve in the target
+document. Response headers, parameter schemas
 (including `content` schemas), request body presence, response nullability, security schemes and
 security requirements are checked as well. Security requirements are compared per global policy
 and per operation override, treating requirement objects as AND of schemes and scopes and lists
@@ -333,7 +355,7 @@ bless:
   ```yaml
   - uses: actions/checkout@v7
   - run: git fetch --depth=1 origin ${{ github.base_ref }}
-  - uses: mddarmawan/bloodoas@v0.18.0
+  - uses: mddarmawan/bloodoas@v0.19.0
     with:
       base: origin/${{ github.base_ref }}:openapi.yaml
       revision: openapi.yaml
@@ -393,7 +415,7 @@ Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
 ```sh
 blood check          # type/effect check
 blood lint           # lint
-blood test           # 104 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs, bundling, nested and union schemas, security, headers and wasm exports
+blood test           # 121 tests: model round trips, pointers, rules, fixes, bless, formats, CLI, git refs, bundling, nested and union schemas, security, headers, matching and wasm exports
 scripts/build-wasm.sh # rebuild npm/dist/bloodoas.wasm
 cd npm && npm test   # WASM API and JS CLI smoke tests
 blood build -o bloodoas
@@ -416,10 +438,11 @@ Project layout:
 | `format.blood` | Text and JSON output |
 | `cli.blood` | Argument parsing and `main` |
 | `wasm.blood` | String-in/string-out entry for a future WASM/npm build |
-| `fixtures/` | Petstore, Users, Accounts, Billing, Composed, Rename, Shipping, Media and multi-file specs used by tests and demos |
+| `fixtures/` | Petstore, Users, Accounts, Billing, Composed, Rename, Shipping, Media, Catalog, Params, Nested, Union, Security, OAuth, Scheme, Constraints, Headers, Serialization, Roots and multi-file specs used by tests and demos |
 | `bench/` | Benchmark harness (`run.sh`, `run.py`, `fetch_tools.sh`, `make_stats.py`, `results.md`) |
 | `npm/` | `bloodoas` npm package: WASM binary, JS API for Node.js and browsers, CLI, smoke tests |
 | `install.sh` | curl installer with SHA-256 verification against the release checksums |
+| `install.ps1` | PowerShell installer for Windows x64 with SHA-256 verification |
 | `scripts/build-wasm.sh` | Builds `npm/dist/bloodoas.wasm` for the npm package |
 | `docs/` | Methodology ([`SPEED.md`](docs/SPEED.md)), generated stat graphics (`pictures/`) and the browser playground (`playground.html`, `bloodoas.wasm`) |
 
@@ -427,21 +450,19 @@ Project layout:
 
 - **More rules**: response header constraint changes, OAuth2 flow scope descriptions, request and
   response cookie schema details.
-- **Sharper matching**: compare bundled and unbundled specs as equal, handle ambiguous template
-  collisions when several revision paths share one shape, fetch remote `http(s)$ref` files when
-  explicitly allowed.
-- **Workflow**: VS Code and editor diagnostics.
-- **Distribution**: Windows binary.
+- **Sharper matching**: fetch remote `http(s)$ref` files when explicitly allowed.
+- **Distribution**: Windows ARM64 binary, if Blood promotes its Windows target past experimental.
 
 Known limitations: `fix` emits YAML (valid for JSON inputs too) and does not preserve comments;
 on multi-file specs `fix` writes one bundled YAML document carrying the referenced files under
 `x-bloodoas-bundle`; remote `http(s)` `$ref` files are not fetched; anchor fragments (`#name`) are
 not resolved; `oneOf`/`anyOf` branches are walked individually rather than merged; enum rules
-ignore array and object values;
-path parameters are not covered by the parameter rules; when several revision paths share one
-normalized template, the first in document order wins; SARIF locations are file-level (no
-line/column yet); `bless` matches `rule` + `subject` exactly, so pin the tool version when subjects
-change format.
+ignore array and object values; path parameters are not covered by the parameter rules; when
+several old or revision paths share one normalized template, the ambiguous group is left unpaired
+and an unmatched base operation is reported as `operation-removed`; SARIF locations are file-level
+(no line/column yet); `bless` matches `rule` + `subject` exactly, so pin the tool version when
+subjects change format. Windows x64 is supported through the release build, PowerShell installer
+and action; Windows ARM64 is not built.
 
 ## License
 
