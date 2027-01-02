@@ -500,7 +500,8 @@ One-time setup on npmjs.com: package Settings > Trusted publishing > GitHub Acti
 
 ## Build and develop
 
-Requirements: Blood `0.0.28` (pinned in `package.blood`) and Clang 16+.
+Requirements: Blood `0.0.30` (pinned in `package.blood`) and Clang 16+. Non-Windows AArch64
+targets (macOS arm64 and Linux arm64) need upstream Clang 18+ or Apple Clang 17+.
 
 ```sh
 blood check          # type/effect check
@@ -550,16 +551,17 @@ Project layout:
 - **More rules**: `const` changes, `dependentRequired`, callbacks and webhooks, and other
   long-tail rules tracked in [`docs/RULE_COVERAGE.md`](docs/RULE_COVERAGE.md).
 - **Sharper matching**: fetch remote `http(s)$ref` files when explicitly allowed. Blocked on
-  Blood 0.0.28 lacking an HTTP/TLS client in `std`: raw sockets exist in `std.sys.Net`, but HTTPS
-  needs the first-party `http.tls` package and extra package capabilities. Remote refs are
-  skipped safely and left unresolved in this release.
-- **Distribution**: Windows ARM64 binary, if Blood promotes its Windows target past experimental.
+  the Blood 0.0.30 stdlib lacking an HTTP/TLS client: HTTPS remains in the separate first-party
+  `http`, `http.tls` and `tls` packages, which are unaudited and need extra packages and
+  capabilities. Remote refs are skipped safely and left unresolved in this release.
+- **Distribution**: Windows ARM64 binary, while Blood's Windows target remains experimental and
+  its release archives stay x86-64-only.
 
 Known limitations: `fix` emits YAML (valid for JSON inputs too) and does not preserve comments;
 on multi-file specs `fix` writes one bundled YAML document carrying the referenced files under
 `x-bloodoas-bundle`; remote `http(s)` `$ref` files are not fetched and remain unresolved because
-the 0.0.28 stdlib has no HTTP/TLS client; anchor fragments (`#name`) are
-not resolved; `oneOf`/`anyOf` branches are walked individually rather than merged; enum rules
+the 0.0.30 stdlib has no HTTP/TLS client (HTTPS lives in unaudited `http.tls` and `tls`
+packages); anchor fragments (`#name`) are not resolved; `oneOf`/`anyOf` branches are walked individually rather than merged; enum rules
 ignore array and object values; path parameters are not covered by the parameter rules; when
 several old or revision paths share one normalized template, the ambiguous group is left unpaired
 and an unmatched base operation is reported as `operation-removed`; SARIF locations are file-level

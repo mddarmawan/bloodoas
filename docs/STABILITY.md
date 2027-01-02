@@ -371,11 +371,13 @@ support.
 
 ## Blood toolchain pinning
 
-BloodOAS pins Blood `0.0.28` in `package.blood` (`toolchain: "0.0.28"`). `package.lock` pins the
-`yaml` dependency to Blood tag `v0.0.28` (commit
-`c3b7430d145ebedb7248e0b92a86780d14c8c211`). CI, the release workflow and the benchmark workflow
-install Blood 0.0.28 explicitly, including the Windows installer from the `v0.0.28` tag. Windows
-release builds also pin LLVM 21.1.8 and its SHA-256 in `.github/workflows/release.yml`.
+BloodOAS pins Blood `0.0.30` in `package.blood` (`toolchain: "0.0.30"`). `package.lock` pins the
+`yaml` dependency to Blood tag `v0.0.30` (commit
+`c28f09053cb2fdabfd3bd6ee6aa8222ad3614309`). CI, the release workflow and the benchmark workflow
+install Blood 0.0.30 explicitly, including the Windows installer from the `v0.0.30` tag. Blood
+0.0.30 needs upstream Clang 18+ or Apple Clang 17+ on non-Windows AArch64 (Linux arm64 and macOS
+arm64); x86-64 and Windows ARM64 keep the Clang 16+ floor. Windows release builds also pin LLVM
+21.1.8 and its SHA-256 in `.github/workflows/release.yml`.
 
 Upgrade policy:
 
@@ -386,7 +388,9 @@ Upgrade policy:
 - Treat a toolchain upgrade as potentially behavior-changing: parser, emitter or stdlib changes
   can change findings, fix YAML or WASM output. Record user-visible changes in `CHANGELOG.md`.
 - Remote `http(s)` `$ref` fetching stays out of scope until a pinned Blood toolchain provides the
-  required HTTP/TLS support in `std`; upgrading Blood does not by itself enable network fetches.
+  required audited HTTP/TLS support in `std`; Blood 0.0.30 still keeps HTTPS in the unaudited
+  first-party `http.tls` and `tls` packages, and upgrading Blood does not by itself enable
+  network fetches.
 
 ## Deprecation policy
 
