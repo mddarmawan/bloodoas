@@ -1,14 +1,14 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 
 PackageIdentifier: mddarmawan.BloodOAS
-PackageVersion: 0.21.0
+PackageVersion: 0.22.0
 InstallerType: portable
 Commands:
 - bloodoas
-ReleaseDate: 2027-01-01
+ReleaseDate: 2027-01-02
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/mddarmawan/bloodoas/releases/download/v0.21.0/bloodoas-windows-x64.exe
-  InstallerSha256: 10A675E4F1EAEFBB13282C3BB96CB0613F857255AC157D154439E6350E2681A5
+  InstallerUrl: https://github.com/mddarmawan/bloodoas/releases/download/v0.22.0/bloodoas-windows-x64.exe
+  InstallerSha256: 8A765A84A595B3A12FC9A4EFD09A3712DFC58B1AC6F3F791B99FB5A14ECA998A
 ManifestType: installer
 ManifestVersion: 1.28.0

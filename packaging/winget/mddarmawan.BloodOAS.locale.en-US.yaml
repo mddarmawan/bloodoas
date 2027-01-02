@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: mddarmawan.BloodOAS
-PackageVersion: 0.21.0
+PackageVersion: 0.22.0
 PackageLocale: en-US
 Publisher: mddarmawan
 PublisherUrl: https://github.com/mddarmawan
@@ -25,6 +25,6 @@ Tags:
 - openapi
 - sarif
 - swagger
-ReleaseNotesUrl: https://github.com/mddarmawan/bloodoas/releases/tag/v0.21.0
+ReleaseNotesUrl: https://github.com/mddarmawan/bloodoas/releases/tag/v0.22.0
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0
