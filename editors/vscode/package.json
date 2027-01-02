@@ -2,7 +2,7 @@
   "name": "bloodoas-vscode",
   "displayName": "BloodOAS",
   "description": "Catch breaking OpenAPI changes in VS Code with BloodOAS diagnostics compared against a git base ref.",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "publisher": "mddarmawan",
   "license": "Apache-2.0",
   "engines": {

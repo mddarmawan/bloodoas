@@ -1,6 +1,6 @@
 {
   "name": "bloodoas",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "BloodOAS: catch breaking OpenAPI changes, explain them, and get a fixed spec. WebAssembly build for Node.js and browsers.",
   "license": "Apache-2.0",
   "type": "module",

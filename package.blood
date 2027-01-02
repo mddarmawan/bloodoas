@@ -1,7 +1,7 @@
 /// bloodoas: find breaking changes between two OpenAPI specs, explain them, and fix them.
 Package {
     name: "bloodoas"
-    version: "0.21.0"
+    version: "0.22.0"
     toolchain: "0.0.30"
     entry: "bloodoas.main"
     deps: [Dep { name: "yaml", source: .Blood }]

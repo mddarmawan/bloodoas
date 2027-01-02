@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build npm/dist/bloodoas.wasm from wasm.blood. Needs a wasm32 clang, wasm-ld and Blood 0.0.28.
+# Build npm/dist/bloodoas.wasm from wasm.blood. Needs a wasm32 clang, wasm-ld and Blood 0.0.30.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

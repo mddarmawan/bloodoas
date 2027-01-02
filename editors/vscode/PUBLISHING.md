@@ -51,12 +51,12 @@ npm run package:vsix
 ```
 
 The script runs `npx --yes @vscode/vsce package --no-dependencies` and writes
-`bloodoas-vscode-<version>.vsix` (currently `bloodoas-vscode-0.21.0.vsix`, about 22 KB). Inspect
+`bloodoas-vscode-<version>.vsix` (currently `bloodoas-vscode-0.22.0.vsix`, about 22 KB). Inspect
 the contents before publishing:
 
 ```sh
 npx --yes @vscode/vsce ls --no-dependencies
-unzip -l bloodoas-vscode-0.21.0.vsix
+unzip -l bloodoas-vscode-0.22.0.vsix
 ```
 
 The package should contain `extension.js`, `lib/core.js`, `lib/runner.js`, `package.json`,
@@ -75,7 +75,7 @@ node -p "require('./editors/vscode/package.json').version"
 grep -m1 'version:' package.blood
 ```
 
-Both currently report `0.21.0`. The VSIX has no runtime dependencies and needs the native
+Both currently report `0.22.0`. The VSIX has no runtime dependencies and needs the native
 `bloodoas` CLI on `PATH` or configured through `bloodoas.path` when installed.
 
 ## Test in the Extension Development Host
@@ -105,7 +105,7 @@ Test the packaged VSIX with:
 ```sh
 cd editors/vscode
 npm run package:vsix
-code --install-extension bloodoas-vscode-0.21.0.vsix
+code --install-extension bloodoas-vscode-0.22.0.vsix
 ```
 
 After publishing, install from the gallery with
@@ -114,8 +114,8 @@ After publishing, install from the gallery with
 ## Version alignment with BloodOAS releases
 
 The extension version tracks the root BloodOAS release. Both `package.blood` and
-`editors/vscode/package.json` are currently `0.21.0`, and the extension README states that it
-needs native BloodOAS 0.21.0 or compatible.
+`editors/vscode/package.json` are currently `0.22.0`, and the extension README states that it
+needs native BloodOAS 0.22.0 or compatible.
 
 For a coordinated release:
 
@@ -144,7 +144,7 @@ that matches `package.json` and describe user-visible changes, new settings or c
 and any change to the minimum BloodOAS CLI version. The current entry is:
 
 ```markdown
-## 0.21.0
+## 0.22.0
 
 - Initial release.
 - Adds Problems panel diagnostics ...
@@ -240,7 +240,7 @@ From `editors/vscode` after packaging:
 
 ```sh
 npm run package:vsix
-npx --yes ovsx publish -p "$OVSX_PAT" bloodoas-vscode-0.21.0.vsix
+npx --yes ovsx publish -p "$OVSX_PAT" bloodoas-vscode-0.22.0.vsix
 ```
 
 To let `ovsx` package the current directory instead of reusing the VSIX, run

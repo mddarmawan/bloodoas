@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.0
+
+- Align extension version and compatibility notes with BloodOAS 0.22.0.
+- Follow toolchain upgrade to Blood 0.0.30; no extension behavior changes.
+
 ## 0.21.0
 
 - Align extension version and compatibility notes with BloodOAS 0.21.0.
