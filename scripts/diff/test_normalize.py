@@ -528,6 +528,31 @@ class ParameterObjectAndTypeListTests(unittest.TestCase):
                     [("GET /search", family, target)],
                 )
 
+    def test_oasdiff_parameter_property_added_and_header_ids(self):
+        cases = [
+            (
+                "new-required-request-parameter-property",
+                "added the new required property `window` to the `query` request parameter `filter`",
+                "param:query:filter:property:window",
+            ),
+            (
+                "new-required-request-header-property",
+                "added the new required `X-Filter` request header's property `region`",
+                "param:header:X-Filter:property:region",
+            ),
+            (
+                "request-header-property-became-required",
+                "the `X-Filter` request header's property `region` became required",
+                "param:header:X-Filter:property:region",
+            ),
+        ]
+        for oid, text, target in cases:
+            with self.subTest(oid=oid):
+                self.assertEqual(
+                    oas_keys(oas_finding(oid, text, operation="GET", path="/search")),
+                    [("GET /search", "parameter-property-required-added", target)],
+                )
+
     def test_bloodoas_parameter_property_mappings(self):
         cases = [
             (
@@ -757,6 +782,166 @@ class ParameterObjectAndTypeListTests(unittest.TestCase):
                     ),
                     [(f"{method.upper()} {path}", rule, target)],
                 )
+
+
+class BacklogFamilyMappingTests(unittest.TestCase):
+    def test_const_mappings_use_structured_targets(self):
+        cases = [
+            (
+                "request-property-const-added",
+                "the `id` request property const value `1.00` was added "
+                "(media type: application/json)",
+                "PUT",
+                "/pet",
+                "request:property:id",
+            ),
+            (
+                "request-property-const-changed",
+                "the `type` request property const value changed from `realtime` "
+                "to `realtime_changed`",
+                "POST",
+                "/calls",
+                "request:property:type",
+            ),
+            (
+                "request-body-const-changed",
+                "the request body `application/json` const value changed from `a` to `b`",
+                "POST",
+                "/a",
+                "request:schema",
+            ),
+            (
+                "response-property-const-changed",
+                "the `z` response property const value changed from `old` to `new` "
+                "for the status `200`",
+                "GET",
+                "/items",
+                "response:200:property:z",
+            ),
+            (
+                "response-body-const-removed",
+                "the response body `application/json` const value `a` was removed "
+                "for the status `200`",
+                "GET",
+                "/items",
+                "response:200:schema",
+            ),
+        ]
+        for oid, text, method, path, target in cases:
+            with self.subTest(oid=oid):
+                self.assertEqual(
+                    oas_keys(oas_finding(oid, text, operation=method, path=path)),
+                    [(f"{method} {path}", "const-changed", target)],
+                )
+
+    def test_dependent_required_mappings_use_structured_targets(self):
+        cases = [
+            (
+                "request-body-dependent-required-added",
+                "the request body dependentRequired was added: when `category` is "
+                "present, `id` are required (media type: application/json)",
+                "PUT",
+                "/pet",
+                "request:schema",
+            ),
+            (
+                "request-body-dependent-required-changed",
+                "the request body dependentRequired for `x` was updated: `z added`",
+                "POST",
+                "/a",
+                "request:schema",
+            ),
+            (
+                "request-property-dependent-required-added",
+                "the `x` request property dependentRequired was added: when `a` is "
+                "present, `b` are required",
+                "POST",
+                "/a",
+                "request:property:x",
+            ),
+            (
+                "response-property-dependent-required-removed",
+                "the `x` response property dependentRequired for `a` was removed "
+                "for the status `200`",
+                "GET",
+                "/a",
+                "response:200:property:x",
+            ),
+            (
+                "response-body-dependent-required-changed",
+                "the response body dependentRequired for `x` was updated: `z added` "
+                "for the status `200`",
+                "GET",
+                "/a",
+                "response:200:schema",
+            ),
+        ]
+        for oid, text, method, path, target in cases:
+            with self.subTest(oid=oid):
+                self.assertEqual(
+                    oas_keys(oas_finding(oid, text, operation=method, path=path)),
+                    [(f"{method} {path}", "dependent-required-changed", target)],
+                )
+
+    def test_webhook_findings_use_global_webhook_scope(self):
+        removed = oas_keys(
+            oas_finding(
+                "webhook-removed",
+                "webhook `agent_environment_expired` removed",
+                operation="POST",
+                path="webhook:agent_environment_expired",
+            )
+        )
+        self.assertEqual(
+            removed,
+            [
+                (
+                    "global",
+                    "webhook-removed",
+                    "webhook:agent_environment_expired",
+                )
+            ],
+        )
+        operation_removed = oas_keys(
+            oas_finding(
+                "api-removed-without-deprecation",
+                "API removed without deprecation",
+                operation="POST",
+                path="webhook:agent_environment_expired",
+            )
+        )
+        self.assertEqual(
+            operation_removed,
+            [
+                (
+                    "global",
+                    "webhook-operation-removed",
+                    "webhook:agent_environment_expired:POST",
+                )
+            ],
+        )
+
+    def test_backlog_findings_remain_oasdiff_only_gaps(self):
+        comparison = run.normalize_comparison(
+            [],
+            [
+                oas_finding(
+                    "request-property-const-added",
+                    "the `id` request property const value `1.00` was added",
+                    operation="PUT",
+                    path="/pet",
+                ),
+                oas_finding(
+                    "webhook-removed",
+                    "webhook `agent_environment_expired` removed",
+                    operation="POST",
+                    path="webhook:agent_environment_expired",
+                ),
+            ],
+        )
+        self.assertEqual(comparison["matched_keys_count"], 0)
+        self.assertEqual(comparison["oasdiff_only_keys_count"], 2)
+        self.assertEqual(comparison["bloodoas_only_keys_count"], 0)
 
 
 class ComparisonClassificationTests(unittest.TestCase):

@@ -747,7 +747,9 @@ def build_report(metadata, pair_results, spec_metadata, aggregate):
         "because BloodOAS reports global policy removal once while oasdiff reports inherited endpoint removal. "
         "OpenAPI 3.1 type-list changes map oasdiff scalar type IDs whose text carries comma-separated type "
         "lists onto `type-list-narrowed`/`type-list-widened`, and oasdiff response-body checks that omit the "
-        "status code match through a `response:?:schema` alias."
+        "status code match through a `response:?:schema` alias. Backlog oasdiff families that have no "
+        "BloodOAS rule yet (`const-changed`, `dependent-required-changed`, and `webhook-*`) map to structured "
+        "targets and stay visible as oasdiff-only coverage gaps."
     )
     lines.append(
         "- A raw finding can contribute multiple keys (the two sides of a parameter location change) or alias "
@@ -943,8 +945,14 @@ def build_report(metadata, pair_results, spec_metadata, aggregate):
         "`api-removed-without-deprecation`. Petstore is the OpenAPI Generator sample, not the Swagger Petstore "
         "YAML, so it stays JSON-parseable with the Python standard library. Stripe is the same upstream spec "
         "family used by `bench/run.sh` but pinned to a commit here. The mutation corpus has %d deterministic "
-        "mutations per public spec, applied only where an applicable target exists; the checked-in fixtures "
-        "exercise the wider BloodOAS rule set." % len(mutations.MUTATIONS)
+        "mutations per public spec, applied only where an applicable target exists. Object-valued parameter "
+        "properties appear in Stripe and one OpenAI query parameter; OpenAPI 3.1 type lists and webhooks "
+        "appear only in OpenAI; existing `const` values appear only in OpenAI, while eligible request "
+        "properties and object bodies for `const`/`dependentRequired` additions exist in all three specs; "
+        "callbacks and existing `dependentRequired` maps do not appear in the pinned public specs, so those "
+        "variants are recorded as not applicable instead of fabricating revisions. The checked-in fixtures "
+        "exercise the wider BloodOAS rule set."
+        % len(mutations.MUTATIONS)
     )
     lines.append("")
 
