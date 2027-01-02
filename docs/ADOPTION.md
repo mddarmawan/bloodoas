@@ -6,12 +6,12 @@ Status snapshot checked on 2027-01-01:
 
 | Channel | Status | Evidence or next step |
 |---|---|---|
-| npm package `bloodoas` | Version `0.22.0` is latest on the registry | Existing release workflow owns publishing. Verify with `npm view bloodoas version`. |
+| npm package `bloodoas` | Version `0.22.0` is latest; publishing hardening complete | Publishing access requires 2FA and disallows tokens; old tokens revoked. Trusted Publishing (OIDC) remains the release path. |
 | GitHub release `v0.22.0` | Published with four binaries, npm tarball and `SHA256SUMS.txt` | Assets include `bloodoas-windows-x64.exe`. |
 | Browser playground | Live | <https://mddarmawan.github.io/bloodoas/playground.html> returned 200. |
 | Visual Studio Marketplace extension | **Live and validated** | Published 2027-01-02 with OIDC Trusted Publishing, version `0.22.0`: <https://marketplace.visualstudio.com/items?itemName=mddarmawan.bloodoas-vscode> |
 | Open VSX extension | Deferred | Open VSX/Eclipse account creation was under maintenance; revisit later. Workflow skips Open VSX until `OVSX_PAT` or trusted publishing is configured. |
-| GitHub Action Marketplace listing | Ready to publish; not listed | `https://github.com/marketplace/actions/bloodoas` returned 404. Use GitHub's Marketplace publishing UI with a repository admin account. |
+| GitHub Action Marketplace listing | **Live** | <https://github.com/marketplace/actions/bloodoas> |
 | Awesome lists and directories | Partially submitted | APIs.guru handled by adding the `openapi3` repo topic. Awesome API DevTools PR [#295](https://github.com/yosriady/awesome-api-devtools/pull/295) is open. OpenAPI.Tools, Awesome REST and Awesome Integration require waiting until the project is older or has more adoption. |
 
 ## Visual Studio Marketplace listing
@@ -246,7 +246,7 @@ URLs and repository metadata were checked on 2027-01-01 with GitHub API and HTTP
 
 ## Launch post drafts
 
-These drafts are not posted. They use the 0.22.0 benchmark numbers from [`docs/SPEED.md`](SPEED.md) and differential numbers from [`docs/DIFFERENTIAL.md`](DIFFERENTIAL.md). The Visual Studio Marketplace listing is live at <https://marketplace.visualstudio.com/items?itemName=mddarmawan.bloodoas-vscode>; Open VSX is deferred while its site/account flow is under maintenance. Check each community's self-promotion rules before posting.
+These drafts are not posted. They use the 0.22.0 benchmark numbers from [`docs/SPEED.md`](SPEED.md) and differential numbers from [`docs/DIFFERENTIAL.md`](DIFFERENTIAL.md). The Visual Studio Marketplace listing is live at <https://marketplace.visualstudio.com/items?itemName=mddarmawan.bloodoas-vscode> and the GitHub Action is live at <https://github.com/marketplace/actions/bloodoas>; Open VSX is deferred while its site/account flow is under maintenance. Check each community's self-promotion rules before posting.
 
 ### Hacker News
 
