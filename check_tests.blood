@@ -94,7 +94,7 @@ test "invalid policy is rejected" {
 
 test "rules registry and explain metadata are populated" {
     let all = rules()
-    assert all.len() == 66
+    assert all.len() == 72
     let info = rule_info("operation-removed")
     assert info.is_some()
     assert rule_info("nope") is .None
@@ -2416,7 +2416,7 @@ test "body rules ignore safe direction changes" {
 
 test "every rule has populated explain metadata" {
     let all = rules()
-    assert all.len() == 66
+    assert all.len() == 72
     for r in all {
         assert r.id.len() > 0
         assert r.title.len() > 0
@@ -2779,4 +2779,129 @@ test "request body enum added covers array item roots and fixes clean" {
     assert check_specs(old, reparsed).len() == 0
     let items = pointer_get(reparsed, "/paths/~1tags/post/requestBody/content/application~1json/schema/items") ?? .Null
     assert map_has(items, "enum") == false
+}
+
+test "const revision trips changed and request-added rules and fixes clean" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/const-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/const-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 11
+        let changed: u64 = 0
+        let added: u64 = 0
+        let subjects: Vec<str> = []
+        for f in findings {
+            subjects.push(f.subject.clone())
+            if f.rule == "const-changed" { changed += 1 }
+            if f.rule == "request-const-added" { added += 1 }
+        }
+        assert changed == 8
+        assert added == 3
+        assert string_list_has(subjects, "POST /mode request schema const changed (batch -> stream)")
+        assert string_list_has(subjects, "POST /job request property 'kind' const restriction added: batch")
+        assert string_list_has(subjects, "POST /job request property 'region' const changed (us -> eu)")
+        assert string_list_has(subjects, "POST /job request property 'tags[]' const restriction added: v1")
+        assert string_list_has(subjects, "POST /value request property 'oneOf[0]' const changed (a -> b)")
+        assert string_list_has(subjects, "GET /list response 200 schema items const changed (x -> y)")
+        assert string_list_has(subjects, "GET /item response 200 property 'state' const changed (open -> closed)")
+        assert string_list_has(subjects, "GET /item response 200 property 'mode' const changed (fast -> (unset))")
+        assert string_list_has(subjects, "GET /version response 200 schema const changed (v1 -> v2)")
+        assert string_list_has(subjects, "POST /root-add request schema const restriction added: fixed")
+        assert string_list_has(subjects, "GET /root-drop response 200 schema const changed (stable -> (unset))")
+
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 11
+        assert check_specs(old, result.fixed).len() == 0
+        let reparsed = parse_document(yaml_emit(result.fixed))?
+        assert check_specs(old, reparsed).len() == 0
+
+        let mode = pointer_get(reparsed, "/paths/~1mode/post/requestBody/content/application~1json/schema") ?? .Null
+        assert map_get(mode, "const") == .Some(.Str { s: "batch" })
+        let kind = pointer_get(reparsed, "/paths/~1job/post/requestBody/content/application~1json/schema/properties/kind") ?? .Null
+        assert map_has(kind, "const") == false
+        let region_prop = pointer_get(reparsed, "/paths/~1job/post/requestBody/content/application~1json/schema/properties/region") ?? .Null
+        assert map_get(region_prop, "const") == .Some(.Str { s: "us" })
+        let legacy = pointer_get(reparsed, "/paths/~1job/post/requestBody/content/application~1json/schema/properties/legacy") ?? .Null
+        assert map_has(legacy, "const") == false
+        let tags_items = pointer_get(reparsed, "/paths/~1job/post/requestBody/content/application~1json/schema/properties/tags/items") ?? .Null
+        assert map_has(tags_items, "const") == false
+        let branch = pointer_get(reparsed, "/paths/~1value/post/requestBody/content/application~1json/schema/oneOf/0") ?? .Null
+        assert map_get(branch, "const") == .Some(.Str { s: "a" })
+        let list_items = pointer_get(reparsed, "/paths/~1list/get/responses/200/content/application~1json/schema/items") ?? .Null
+        assert map_get(list_items, "const") == .Some(.Str { s: "x" })
+        let state = pointer_get(reparsed, "/paths/~1item/get/responses/200/content/application~1json/schema/properties/state") ?? .Null
+        assert map_get(state, "const") == .Some(.Str { s: "open" })
+        let item_mode = pointer_get(reparsed, "/paths/~1item/get/responses/200/content/application~1json/schema/properties/mode") ?? .Null
+        assert map_get(item_mode, "const") == .Some(.Str { s: "fast" })
+        let locked = pointer_get(reparsed, "/paths/~1item/get/responses/200/content/application~1json/schema/properties/locked") ?? .Null
+        assert map_get(locked, "const") == .Some(.Str { s: "fixed" })
+        let added_prop = pointer_get(reparsed, "/paths/~1item/get/responses/200/content/application~1json/schema/properties/added") ?? .Null
+        assert map_get(added_prop, "const") == .Some(.Int { n: 5 })
+        let version = pointer_get(reparsed, "/paths/~1version/get/responses/200/content/application~1json/schema") ?? .Null
+        assert map_get(version, "const") == .Some(.Str { s: "v1" })
+        let root_add = pointer_get(reparsed, "/paths/~1root-add/post/requestBody/content/application~1json/schema") ?? .Null
+        assert map_has(root_add, "const") == false
+        let root_drop = pointer_get(reparsed, "/paths/~1root-drop/get/responses/200/content/application~1json/schema") ?? .Null
+        assert map_get(root_drop, "const") == .Some(.Str { s: "stable" })
+    }
+}
+
+test "extensions revision trips dependentRequired, webhook and callback rules and fixes clean" {
+    provide { std.sys.Host } {
+        let old = parse_document(fixture("fixtures/extensions-base.yaml")?)?
+        let new = parse_document(fixture("fixtures/extensions-revision.yaml")?)?
+        let findings = check_specs(old, new)
+        assert findings.len() == 8
+
+        assert findings[0].rule == "dependent-required-changed"
+        assert findings[0].subject == "POST /orders request schema dependentRequired added: card requires bank; coupon requires promo_code"
+        assert findings[1].rule == "dependent-required-changed"
+        assert findings[1].subject == "POST /orders request property 'payment' dependentRequired added: method requires cvv"
+        assert findings[2].rule == "dependent-required-changed"
+        assert findings[2].response_code == "200"
+        assert findings[2].subject == "POST /orders response 200 schema dependentRequired removed: kind no longer requires details"
+        assert findings[3].rule == "dependent-required-changed"
+        assert findings[3].subject == "GET /profile response 200 property 'prefs' dependentRequired removed: theme no longer requires contrast"
+        assert findings[4].rule == "dependent-required-changed"
+        assert findings[4].subject == "POST /new-dep request schema dependentRequired added: a requires b"
+        assert findings[5].rule == "webhook-removed"
+        assert findings[5].subject == "webhook 'orderCancelled' removed"
+        assert findings[6].rule == "webhook-operation-removed"
+        assert findings[6].subject == "webhook 'orderCreated' operation POST removed"
+        assert findings[7].rule == "callback-removed"
+        assert findings[7].subject == "POST /orders callback 'onEvent' removed"
+
+        let result = fix_specs(old, new)
+        assert result.applied.len() == 8
+        assert check_specs(old, result.fixed).len() == 0
+        let reparsed = parse_document(yaml_emit(result.fixed))?
+        assert check_specs(old, reparsed).len() == 0
+
+        let order_req = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema") ?? .Null
+        let order_dep = map_get(order_req, "dependentRequired") ?? .Null
+        assert string_list(map_get(order_dep, "card") ?? .Null) == ["billing_address"]
+        assert map_has(order_dep, "coupon") == false
+        let payment = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema/properties/payment") ?? .Null
+        let payment_dep = map_get(payment, "dependentRequired") ?? .Null
+        assert string_list(map_get(payment_dep, "method") ?? .Null) == ["token"]
+        let shipping = pointer_get(reparsed, "/paths/~1orders/post/requestBody/content/application~1json/schema/properties/shipping") ?? .Null
+        assert map_has(shipping, "dependentRequired") == false
+        let order_resp = pointer_get(reparsed, "/paths/~1orders/post/responses/200/content/application~1json/schema") ?? .Null
+        let order_resp_dep = map_get(order_resp, "dependentRequired") ?? .Null
+        assert string_list(map_get(order_resp_dep, "kind") ?? .Null) == ["details"]
+        let prefs = pointer_get(reparsed, "/paths/~1profile/get/responses/200/content/application~1json/schema/properties/prefs") ?? .Null
+        let prefs_dep = map_get(prefs, "dependentRequired") ?? .Null
+        assert string_list(map_get(prefs_dep, "theme") ?? .Null) == ["contrast"]
+        let safe = pointer_get(reparsed, "/paths/~1safe/get/responses/200/content/application~1json/schema") ?? .Null
+        assert map_has(safe, "dependentRequired")
+        let new_dep = pointer_get(reparsed, "/paths/~1new-dep/post/requestBody/content/application~1json/schema") ?? .Null
+        assert map_has(new_dep, "dependentRequired") == false
+        let callbacks = pointer_get(reparsed, "/paths/~1orders/post/callbacks") ?? .Null
+        assert map_has(callbacks, "onEvent")
+        assert map_has(callbacks, "onCancel")
+        let webhooks = pointer_get(reparsed, "/webhooks") ?? .Null
+        assert map_has(webhooks, "orderCancelled")
+        let created = pointer_get(reparsed, "/webhooks/orderCreated") ?? .Null
+        assert map_has(created, "post")
+    }
 }

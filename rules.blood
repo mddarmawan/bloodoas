@@ -146,6 +146,12 @@ pub fn rules() -> Vec<RuleInfo> {
         rule_type_list_narrowed(),
         rule_type_list_widened(),
         rule_request_body_enum_added(),
+        rule_const_changed(),
+        rule_request_const_added(),
+        rule_dependent_required_changed(),
+        rule_webhook_removed(),
+        rule_webhook_operation_removed(),
+        rule_callback_removed(),
     ]
 }
 
@@ -1803,5 +1809,167 @@ priv fn rule_request_body_enum_added() -> RuleInfo {
         why: "Clients that send values outside the new enum were accepted before and now fail validation.",
         fix: "`bloodoas fix` removes the added `enum` restriction from the request schema.",
         example: example_request_body_enum_added(),
+    }
+}
+
+priv fn example_const_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  POST /jobs request schema property 'kind': { type: string, const: batch }",
+        "revision:",
+        "  POST /jobs request schema property 'kind': { type: string, const: stream }",
+        "",
+        "result: POST /jobs request property 'kind' const changed (batch -> stream) (breaking).",
+    ], "\n")
+}
+
+priv fn rule_const_changed() -> RuleInfo {
+    RuleInfo {
+        id: "const-changed",
+        title: "Const value changed",
+        severity: .Error,
+        what: "A schema node with a `const` value in the base spec changes that value, or drops it on a response schema. Applies to body roots, properties, array item roots and union branch roots.",
+        why: "Requests that send the base constant now fail validation, and responses that return the new value or drop the restriction can deliver values clients do not handle.",
+        fix: "`bloodoas fix` restores the base `const` value on the schema node.",
+        example: example_const_changed(),
+    }
+}
+
+priv fn example_request_const_added() -> str {
+    std.text.join([
+        "base spec:",
+        "  POST /jobs request schema property 'kind': { type: string }",
+        "revision:",
+        "  POST /jobs request schema property 'kind': { type: string, const: batch }",
+        "",
+        "result: POST /jobs request property 'kind' const restriction added: batch (breaking).",
+    ], "\n")
+}
+
+priv fn rule_request_const_added() -> RuleInfo {
+    RuleInfo {
+        id: "request-const-added",
+        title: "Request const restriction added",
+        severity: .Error,
+        what: "A request body root, property, array item root or union branch root gains a `const` restriction where the base spec had none.",
+        why: "Clients that send any other value were accepted before and now fail validation.",
+        fix: "`bloodoas fix` removes the added `const` restriction from the request schema.",
+        example: example_request_const_added(),
+    }
+}
+
+priv fn example_dependent_required_changed() -> str {
+    std.text.join([
+        "base spec:",
+        "  POST /orders request schema:",
+        "    type: object",
+        "    properties:",
+        "      card: { type: string }",
+        "      billing_address: { type: string }",
+        "revision:",
+        "  POST /orders request schema:",
+        "    type: object",
+        "    dependentRequired:",
+        "      card: [billing_address]",
+        "    properties:",
+        "      card: { type: string }",
+        "      billing_address: { type: string }",
+        "",
+        "result: POST /orders request schema dependentRequired added: card requires billing_address (breaking).",
+    ], "\n")
+}
+
+priv fn rule_dependent_required_changed() -> RuleInfo {
+    RuleInfo {
+        id: "dependent-required-changed",
+        title: "Dependent required changed",
+        severity: .Error,
+        what: "A request schema adds or strengthens `dependentRequired` dependencies, or a response schema weakens or removes a dependency that the base spec declared.",
+        why: "New or stricter request dependencies reject payloads that omit the conditionally required field. Weaker response dependencies let servers return objects that omit fields clients expect when another field is present.",
+        fix: "`bloodoas fix` restores the base `dependentRequired` map on the schema node.",
+        example: example_dependent_required_changed(),
+    }
+}
+
+priv fn example_webhook_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  webhooks:",
+        "    orderCreated:",
+        "      post:",
+        "        responses:",
+        "          '200': { description: ok }",
+        "revision:",
+        "  webhooks: {}",
+        "",
+        "result: webhook 'orderCreated' removed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_webhook_removed() -> RuleInfo {
+    RuleInfo {
+        id: "webhook-removed",
+        title: "Webhook removed",
+        severity: .Error,
+        what: "A top-level OpenAPI `webhooks` entry from the base spec is missing in the revision.",
+        why: "Clients and receivers built against the documented webhook contract lose the event definition and the payload shape they were told to handle.",
+        fix: "`bloodoas fix` copies the removed webhook definition from the base spec back into the revision.",
+        example: example_webhook_removed(),
+    }
+}
+
+priv fn example_webhook_operation_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  webhooks:",
+        "    orderCreated:",
+        "      post:",
+        "        responses:",
+        "          '200': { description: ok }",
+        "revision:",
+        "  webhooks:",
+        "    orderCreated: {}",
+        "",
+        "result: webhook 'orderCreated' operation POST removed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_webhook_operation_removed() -> RuleInfo {
+    RuleInfo {
+        id: "webhook-operation-removed",
+        title: "Webhook operation removed",
+        severity: .Error,
+        what: "An HTTP method documented inside a retained OpenAPI `webhooks` entry is missing in the revision.",
+        why: "Receivers that implement the removed webhook operation lose the documented request contract for that event.",
+        fix: "`bloodoas fix` copies the removed webhook operation from the base spec back into the revision.",
+        example: example_webhook_operation_removed(),
+    }
+}
+
+priv fn example_callback_removed() -> str {
+    std.text.join([
+        "base spec:",
+        "  POST /subscriptions operation callbacks:",
+        "    onEvent:",
+        "      '{$$request.body#/url}':",
+        "        post:",
+        "          responses:",
+        "            '200': { description: ok }",
+        "revision:",
+        "  POST /subscriptions operation callbacks: {}",
+        "",
+        "result: POST /subscriptions callback 'onEvent' removed (breaking).",
+    ], "\n")
+}
+
+priv fn rule_callback_removed() -> RuleInfo {
+    RuleInfo {
+        id: "callback-removed",
+        title: "Callback removed",
+        severity: .Error,
+        what: "An operation callback name from the base spec is missing from the revision operation's `callbacks` map.",
+        why: "Clients that expose the callback URL no longer receive the documented callback requests and lose the expected payload contract.",
+        fix: "`bloodoas fix` copies the removed callback definition from the base spec back into the operation.",
+        example: example_callback_removed(),
     }
 }
