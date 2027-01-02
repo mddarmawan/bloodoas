@@ -118,7 +118,7 @@ npx --yes @vscode/vsce publish --no-dependencies
 npx --yes @vscode/vsce publish --no-dependencies --packagePath bloodoas-vscode-0.21.0.vsix
 ```
 
-For CI publishing, add the same token as the GitHub repository secret `VSCE_PAT`, then manually dispatch the `vscode-extension` workflow on `main` with the `publish` input enabled. The workflow only publishes on that manual dispatch. An interrupted publish can be retried with `--skip-duplicate` only when the same version is already present.
+For CI publishing, add the same token as the GitHub repository secret `VSCE_PAT` (and `OVSX_PAT` for Open VSX), then manually dispatch the `vscode-extension` workflow on `main` with the `publish` input enabled. The workflow only publishes on that manual dispatch. An interrupted publish can be retried with `--skip-duplicate` only when the same version is already present.
 
 Verify:
 
@@ -150,7 +150,7 @@ npm run package:vsix
 npx --yes ovsx publish -p "$OVSX_PAT" bloodoas-vscode-0.21.0.vsix
 ```
 
-To let `ovsx` package the current directory instead of reusing the VSIX, run `npx --yes ovsx publish --no-dependencies -p "$OVSX_PAT"`. Add `--skip-duplicate` only for an idempotent retry of an existing version. Never commit `OVSX_PAT` or write it into `package.json`, docs or workflows. Open VSX publishing is not automated in `.github/workflows/vscode-extension.yml`.
+To let `ovsx` package the current directory instead of reusing the VSIX, run `npx --yes ovsx publish --no-dependencies -p "$OVSX_PAT"`. Add `--skip-duplicate` only for an idempotent retry of an existing version. Never commit `OVSX_PAT` or write it into `package.json`, docs or workflows. For CI publishing, add the token as the GitHub repository secret `OVSX_PAT` and dispatch `vscode-extension` with `publish=true`; the workflow publishes to Open VSX when the secret is present and skips it with a notice otherwise.
 
 Verify at <https://open-vsx.org/extension/mddarmawan/bloodoas-vscode> and with `code --install-extension mddarmawan.bloodoas-vscode` in a VS Code-compatible editor that uses Open VSX.
 

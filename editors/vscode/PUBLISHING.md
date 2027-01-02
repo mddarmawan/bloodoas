@@ -6,16 +6,16 @@ or local packaging.
 
 The `vscode-extension` workflow in `.github/workflows/vscode-extension.yml` runs checks, builds
 the native CLI, runs the integration test, packages the VSIX and uploads it as an artifact. It
-publishes to Visual Studio Marketplace only when a maintainer manually dispatches it on `main`
-with the `publish` input enabled and the `VSCE_PAT` repository secret configured. Open VSX
-publishing is manual.
+publishes to Visual Studio Marketplace and Open VSX only when a maintainer manually dispatches it on `main`
+with the `publish` input enabled and the `VSCE_PAT` / `OVSX_PAT` repository secrets configured. A
+missing secret is skipped with a notice.
 
 ## Accounts and credentials
 
 | Target | Publisher or namespace | Credential | Where to store it |
 | --- | --- | --- | --- |
 | Visual Studio Marketplace | `mddarmawan` | Azure DevOps personal access token with `Marketplace (Manage)` scope | local `vsce login` credential store, or GitHub Actions secret `VSCE_PAT` |
-| Open VSX | `mddarmawan` | Open VSX access token | password manager or shell variable `OVSX_PAT` |
+| Open VSX | `mddarmawan` | Open VSX access token | password manager, shell variable `OVSX_PAT`, or GitHub Actions secret `OVSX_PAT` |
 
 Never commit a token or put one in `package.json`, `README.md` or a workflow file. Prefer reading
 the token into an environment variable instead of typing it on a command line.
@@ -213,15 +213,17 @@ Verify the result by installing
 
 The `publish` job in `.github/workflows/vscode-extension.yml` runs only for a manual
 `workflow_dispatch` on `main` with the `publish` input set to true. It downloads the VSIX built
-by the `test` job and runs `vsce publish` with `VSCE_PAT`. If the `VSCE_PAT` secret is missing,
-the publish step is skipped with a notice and the job does not publish. Push and pull request
-runs never publish.
+by the `test` job and runs `vsce publish` with `VSCE_PAT` and `ovsx publish` with `OVSX_PAT`. If
+either secret is missing, that publish step is skipped with a notice. Push and pull request runs
+never publish.
 
 To use it:
 
-1. Configure the `VSCE_PAT` repository secret with a token that has `Marketplace (Manage)` scope.
+1. Configure the `VSCE_PAT` repository secret with a token that has `Marketplace (Manage)` scope
+   and the `OVSX_PAT` repository secret with an Open VSX token that can publish the `mddarmawan`
+   namespace.
 2. Open Actions > `vscode-extension` > Run workflow, select `main`, enable `publish`, and run it.
-3. Check the workflow log and the Marketplace listing after it completes.
+3. Check the workflow log and both listings after it completes.
 
 ## Publish to Open VSX
 

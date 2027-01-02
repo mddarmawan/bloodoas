@@ -87,3 +87,13 @@ jobs:
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: npx --yes @vscode/vsce publish --no-dependencies --packagePath ../../dist/bloodoas-vscode-*.vsix
+      - name: Publish to Open VSX
+        working-directory: editors/vscode
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -n "$OVSX_PAT" ]; then
+            npx --yes ovsx publish -p "$OVSX_PAT" ../../dist/bloodoas-vscode-*.vsix
+          else
+            echo "::notice::OVSX_PAT is not set; skipping Open VSX publish."
+          fi
