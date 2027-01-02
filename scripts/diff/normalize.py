@@ -291,6 +291,52 @@ def blood_entries(finding):
             add(rule, _prop_target(normalize_prop_bos(prop), "response", status))
         else:
             add(rule, "response:%s:schema" % (status or "?"))
+    elif rule in ("const-changed", "request-const-added"):
+        raw_prop = _bos_property(subject)
+        side = "response" if status is not None else "request"
+        root_base = (
+            "response:%s:schema" % (status or "?")
+            if side == "response"
+            else "request:schema"
+        )
+        if raw_prop:
+            union = re.match(r"(oneOf|anyOf)\[", raw_prop)
+            if union:
+                add(rule, "%s:%s" % (root_base, union.group(1)))
+            else:
+                prop = normalize_prop_bos(raw_prop)
+                add(rule, _prop_target(prop, side, status))
+                if prop.endswith("/items"):
+                    # oasdiff omits the property name for array-item const changes.
+                    add(rule, root_base + ":items")
+        elif "schema items" in subject:
+            add(rule, root_base + ":items")
+        else:
+            add(rule, root_base)
+    elif rule == "dependent-required-changed":
+        prop = _bos_property(subject)
+        if prop:
+            add(rule, _prop_target(normalize_prop_bos(prop), direction, status))
+        elif status is not None:
+            add(rule, "response:%s:schema" % (status or "?"))
+        else:
+            add(rule, "request:schema")
+    elif rule == "webhook-removed":
+        name = finding.get("field") or _first(r"webhook '([^']+)'", subject) or ""
+        add(rule, "webhook:%s" % name, entry_scope="global")
+    elif rule == "webhook-operation-removed":
+        name = finding.get("field") or _first(r"webhook '([^']+)'", subject) or ""
+        operation = finding.get("method") or _first(
+            r"operation\s+([A-Za-z]+)\s+removed", subject
+        ) or ""
+        add(
+            rule,
+            "webhook:%s:%s" % (name, str(operation).upper()),
+            entry_scope="global",
+        )
+    elif rule == "callback-removed":
+        name = finding.get("field") or _first(r"callback '([^']+)'", subject) or ""
+        add(rule, "callback:%s" % name)
     elif rule == "request-body-removed":
         add(rule, "request:body")
     elif rule in ("union-branch-removed", "union-branch-added"):
@@ -703,26 +749,47 @@ def oasdiff_entries(finding):
         "request-property-const-changed",
         "request-property-const-removed",
     ):
-        add_prop("const-changed", _oas_request_prop(text), "request", None)
+        family = (
+            "request-const-added"
+            if oid == "request-property-const-added"
+            else "const-changed"
+        )
+        prop = _oas_request_prop(text)
+        if prop:
+            add_prop(family, prop, "request", None)
+        else:
+            # oasdiff prints an empty property name for array-item and union
+            # branch root const changes; expose each nested-root alias.
+            for suffix in ("items", "oneOf", "anyOf"):
+                add(family, "request:schema:%s" % suffix)
         return entries
     if oid in (
         "request-body-const-added",
         "request-body-const-changed",
         "request-body-const-removed",
     ):
-        add("const-changed", "request:schema")
+        family = (
+            "request-const-added"
+            if oid == "request-body-const-added"
+            else "const-changed"
+        )
+        add(family, "request:schema")
         return entries
     if oid in (
         "response-property-const-added",
         "response-property-const-changed",
         "response-property-const-removed",
     ):
-        add_prop(
-            "const-changed",
-            _oas_response_prop(text),
-            "response",
-            _oas_status(text),
-        )
+        status = _oas_status(text)
+        prop = _oas_response_prop(text)
+        if prop:
+            add_prop("const-changed", prop, "response", status)
+        else:
+            for suffix in ("items", "oneOf", "anyOf"):
+                add(
+                    "const-changed",
+                    "response:%s:schema:%s" % (status or "?", suffix),
+                )
         return entries
     if oid in (
         "response-body-const-added",
@@ -1234,6 +1301,10 @@ _BLOOD_ONLY_DEFAULTS = {
         "needs-review",
         "location changes are expected to match a parameter removal plus required addition",
     ),
+    "callback-removed": (
+        "bloodoas-extra-rule",
+        "oasdiff 1.46.0 has no active callback checks (documented limitation)",
+    ),
 }
 
 _EXPECTED_MATCH = {
@@ -1281,6 +1352,11 @@ _EXPECTED_MATCH = {
     "request-body-enum-added",
     "type-list-narrowed",
     "type-list-widened",
+    "const-changed",
+    "request-const-added",
+    "dependent-required-changed",
+    "webhook-removed",
+    "webhook-operation-removed",
 }
 
 

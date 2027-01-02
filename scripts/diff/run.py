@@ -747,9 +747,11 @@ def build_report(metadata, pair_results, spec_metadata, aggregate):
         "because BloodOAS reports global policy removal once while oasdiff reports inherited endpoint removal. "
         "OpenAPI 3.1 type-list changes map oasdiff scalar type IDs whose text carries comma-separated type "
         "lists onto `type-list-narrowed`/`type-list-widened`, and oasdiff response-body checks that omit the "
-        "status code match through a `response:?:schema` alias. Backlog oasdiff families that have no "
-        "BloodOAS rule yet (`const-changed`, `dependent-required-changed`, and `webhook-*`) map to structured "
-        "targets and stay visible as oasdiff-only coverage gaps."
+        "status code match through a `response:?:schema` alias. Const, dependentRequired, webhook, and "
+        "callback checks map onto the matching BloodOAS rule families and targets; oasdiff reports "
+        "array-item and union-branch const changes with an empty property name, which matches through "
+        "nested-root aliases. Callback removal is a BloodOAS-only extra rule because oasdiff 1.46.0 has "
+        "no active callback checks."
     )
     lines.append(
         "- A raw finding can contribute multiple keys (the two sides of a parameter location change) or alias "
@@ -950,8 +952,9 @@ def build_report(metadata, pair_results, spec_metadata, aggregate):
         "appear only in OpenAI; existing `const` values appear only in OpenAI, while eligible request "
         "properties and object bodies for `const`/`dependentRequired` additions exist in all three specs; "
         "callbacks and existing `dependentRequired` maps do not appear in the pinned public specs, so those "
-        "variants are recorded as not applicable instead of fabricating revisions. The checked-in fixtures "
-        "exercise the wider BloodOAS rule set."
+        "variants are recorded as not applicable instead of fabricating revisions. The checked-in const and "
+        "extensions fixtures exercise the batch 6 const, dependentRequired, webhook, and callback rules, and "
+        "the remaining fixtures exercise the wider BloodOAS rule set."
         % len(mutations.MUTATIONS)
     )
     lines.append("")

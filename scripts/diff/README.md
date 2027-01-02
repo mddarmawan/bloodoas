@@ -10,7 +10,8 @@ export PATH="$HOME/.blood/bin:$PATH"
 scripts/diff/run.sh
 ```
 
-`scripts/diff/run.sh` first runs the normalization unit tests
+If `blood` is already on `PATH`, `scripts/diff/run.sh` uses it as-is; otherwise
+it adds `$HOME/.blood/bin`. The script first runs the normalization unit tests
 (`python3 scripts/diff/test_normalize.py`), then invokes the harness.
 
 Equivalent direct invocation:
@@ -78,7 +79,7 @@ Each public base gets the deterministic mutations in `mutations.py`:
   `parameter-property-enum-values-removed`,
   `parameter-property-nullable-changed`, `type-list-narrowed`,
   `type-list-widened`, `request-body-enum-added`;
-- backlog probes: `const-added`, `const-changed`,
+- batch 6 families: `const-added`, `const-changed`,
   `dependent-required-added`, `dependent-required-changed`,
   `webhook-removed`, `webhook-operation-removed`, `callback-removed`.
 
@@ -111,9 +112,11 @@ reports global removal once while oasdiff reports inherited endpoint removal.
 OpenAPI 3.1 type-list changes map onto `type-list-narrowed` and
 `type-list-widened`, including oasdiff scalar-type IDs whose text carries a
 comma-separated type list. Header-specific parameter property IDs map onto the
-parameter-property families. Backlog oasdiff checks with no BloodOAS rule yet
-(const, dependentRequired, and webhooks) map to structured keys but remain
-oasdiff-only coverage gaps; callbacks have no active oasdiff check.
+parameter-property families. Const, dependentRequired, webhook, and callback
+checks map onto the matching BloodOAS rule families and targets. Oasdiff's
+empty-property const findings for array items and union branches match through
+nested-root aliases. Callback removal is a BloodOAS-only extra rule because
+oasdiff 1.46.0 has no active callback checks.
 
 A finding counts as matched when any of its keys is present on the other side.
 Multiple oasdiff findings with the same key (for example several enum values or
@@ -130,7 +133,8 @@ id. Unmatched BloodOAS findings are classified as:
 
 `test_normalize.py` covers the oasdiff-to-BloodOAS mappings for the 0.20.0 body,
 header, union and nullability rules, the 0.21.0 parameter-object property,
-type-list and request-body enum families, and structured keys for backlog
-const, dependentRequired, and webhook findings. It also checks response body
-constraint findings whose oasdiff text omits the status code and verifies that
-genuinely different changes still remain unmatched.
+type-list and request-body enum families, and the batch 6 const,
+dependentRequired, webhook, and callback families, including nested-root const
+aliases. It also checks response body constraint findings whose oasdiff text
+omits the status code and verifies that genuinely different changes still
+remain unmatched.

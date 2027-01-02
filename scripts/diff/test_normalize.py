@@ -793,7 +793,16 @@ class BacklogFamilyMappingTests(unittest.TestCase):
                 "(media type: application/json)",
                 "PUT",
                 "/pet",
+                "request-const-added",
                 "request:property:id",
+            ),
+            (
+                "request-body-const-added",
+                "the request body `application/json` const value `fixed` was added",
+                "POST",
+                "/root-add",
+                "request-const-added",
+                "request:schema",
             ),
             (
                 "request-property-const-changed",
@@ -801,6 +810,7 @@ class BacklogFamilyMappingTests(unittest.TestCase):
                 "to `realtime_changed`",
                 "POST",
                 "/calls",
+                "const-changed",
                 "request:property:type",
             ),
             (
@@ -808,6 +818,7 @@ class BacklogFamilyMappingTests(unittest.TestCase):
                 "the request body `application/json` const value changed from `a` to `b`",
                 "POST",
                 "/a",
+                "const-changed",
                 "request:schema",
             ),
             (
@@ -816,6 +827,7 @@ class BacklogFamilyMappingTests(unittest.TestCase):
                 "for the status `200`",
                 "GET",
                 "/items",
+                "const-changed",
                 "response:200:property:z",
             ),
             (
@@ -824,15 +836,215 @@ class BacklogFamilyMappingTests(unittest.TestCase):
                 "for the status `200`",
                 "GET",
                 "/items",
+                "const-changed",
                 "response:200:schema",
             ),
         ]
-        for oid, text, method, path, target in cases:
+        for oid, text, method, path, family, target in cases:
             with self.subTest(oid=oid):
                 self.assertEqual(
                     oas_keys(oas_finding(oid, text, operation=method, path=path)),
-                    [(f"{method} {path}", "const-changed", target)],
+                    [(f"{method} {path}", family, target)],
                 )
+
+    def test_const_empty_property_maps_to_nested_root_aliases(self):
+        request_keys = oas_keys(
+            oas_finding(
+                "request-property-const-added",
+                "the `` request property const value `v1` was added",
+                operation="POST",
+                path="/job",
+            )
+        )
+        self.assertEqual(
+            request_keys,
+            [
+                ("POST /job", "request-const-added", "request:schema:items"),
+                ("POST /job", "request-const-added", "request:schema:oneOf"),
+                ("POST /job", "request-const-added", "request:schema:anyOf"),
+            ],
+        )
+        response_keys = oas_keys(
+            oas_finding(
+                "response-property-const-changed",
+                "the `` response property const value changed from `x` to `y` "
+                "for the status `200`",
+                operation="GET",
+                path="/list",
+            )
+        )
+        self.assertEqual(
+            response_keys,
+            [
+                ("GET /list", "const-changed", "response:200:schema:items"),
+                ("GET /list", "const-changed", "response:200:schema:oneOf"),
+                ("GET /list", "const-changed", "response:200:schema:anyOf"),
+            ],
+        )
+
+    def test_bloodoas_const_mappings(self):
+        cases = [
+            (
+                "const-changed",
+                "GET /item response 200 property 'state' const changed (open -> closed)",
+                "get",
+                "/item",
+                "200",
+                ["response:200:property:state"],
+            ),
+            (
+                "const-changed",
+                "GET /list response 200 schema items const changed (x -> y)",
+                "get",
+                "/list",
+                "200",
+                ["response:200:schema:items"],
+            ),
+            (
+                "const-changed",
+                "POST /value request property 'oneOf[0]' const changed (a -> b)",
+                "post",
+                "/value",
+                None,
+                ["request:schema:oneOf"],
+            ),
+            (
+                "const-changed",
+                "POST /mode request schema const changed (batch -> stream)",
+                "post",
+                "/mode",
+                None,
+                ["request:schema"],
+            ),
+            (
+                "request-const-added",
+                "POST /job request property 'kind' const restriction added: batch",
+                "post",
+                "/job",
+                None,
+                ["request:property:kind"],
+            ),
+            (
+                "request-const-added",
+                "POST /job request property 'tags[]' const restriction added: v1",
+                "post",
+                "/job",
+                None,
+                ["request:property:tags/items", "request:schema:items"],
+            ),
+            (
+                "request-const-added",
+                "POST /root-add request schema const restriction added: fixed",
+                "post",
+                "/root-add",
+                None,
+                ["request:schema"],
+            ),
+        ]
+        for rule, subject, method, path, status, targets in cases:
+            with self.subTest(subject=subject):
+                keys = bos_keys(
+                    bos_finding(
+                        rule,
+                        subject,
+                        method=method,
+                        path=path,
+                        response=status,
+                    )
+                )
+                self.assertEqual(
+                    keys,
+                    [(f"{method.upper()} {path}", rule, target) for target in targets],
+                )
+
+    def test_bloodoas_dependent_required_and_extension_mappings(self):
+        dep_cases = [
+            (
+                "POST /orders request property 'payment' dependentRequired added: "
+                "method requires cvv",
+                "post",
+                "/orders",
+                None,
+                "request:property:payment",
+            ),
+            (
+                "POST /orders request schema dependentRequired added: card requires bank",
+                "post",
+                "/orders",
+                None,
+                "request:schema",
+            ),
+            (
+                "POST /orders response 200 schema dependentRequired removed: "
+                "kind no longer requires details",
+                "post",
+                "/orders",
+                "200",
+                "response:200:schema",
+            ),
+            (
+                "GET /profile response 200 property 'prefs' dependentRequired removed: "
+                "theme no longer requires contrast",
+                "get",
+                "/profile",
+                "200",
+                "response:200:property:prefs",
+            ),
+        ]
+        for subject, method, path, status, target in dep_cases:
+            with self.subTest(subject=subject):
+                self.assertEqual(
+                    bos_keys(
+                        bos_finding(
+                            "dependent-required-changed",
+                            subject,
+                            method=method,
+                            path=path,
+                            response=status,
+                        )
+                    ),
+                    [(f"{method.upper()} {path}", "dependent-required-changed", target)],
+                )
+        webhook_removed = bos_finding(
+            "webhook-removed",
+            "webhook 'orderCancelled' removed",
+            method="",
+            path="",
+            field="orderCancelled",
+        )
+        self.assertEqual(
+            bos_keys(webhook_removed),
+            [("global", "webhook-removed", "webhook:orderCancelled")],
+        )
+        webhook_operation = bos_finding(
+            "webhook-operation-removed",
+            "webhook 'orderCreated' operation POST removed",
+            method="post",
+            path="",
+            field="orderCreated",
+        )
+        self.assertEqual(
+            bos_keys(webhook_operation),
+            [("global", "webhook-operation-removed", "webhook:orderCreated:POST")],
+        )
+        callback = bos_finding(
+            "callback-removed",
+            "POST /orders callback 'onEvent' removed",
+            method="post",
+            path="/orders",
+            field="onEvent",
+        )
+        self.assertEqual(
+            bos_keys(callback),
+            [("POST /orders", "callback-removed", "callback:onEvent")],
+        )
+        category, rationale = normalize.classify_blood_only(
+            "callback-removed",
+            {"target": "callback:onEvent"},
+            {"subject": "POST /orders callback 'onEvent' removed"},
+        )
+        self.assertEqual(category, "bloodoas-extra-rule")
+        self.assertIn("callback", rationale)
 
     def test_dependent_required_mappings_use_structured_targets(self):
         cases = [
@@ -921,27 +1133,104 @@ class BacklogFamilyMappingTests(unittest.TestCase):
             ],
         )
 
-    def test_backlog_findings_remain_oasdiff_only_gaps(self):
+    def test_batch6_rules_match_oasdiff_equivalents(self):
         comparison = run.normalize_comparison(
-            [],
+            [
+                bos_finding(
+                    "request-const-added",
+                    "POST /job request property 'tags[]' const restriction added: v1",
+                    method="post",
+                    path="/job",
+                    field="tags[]",
+                ),
+                bos_finding(
+                    "const-changed",
+                    "GET /list response 200 schema items const changed (x -> y)",
+                    method="get",
+                    path="/list",
+                    response="200",
+                    field="items",
+                ),
+                bos_finding(
+                    "dependent-required-changed",
+                    "POST /orders request property 'payment' dependentRequired added: "
+                    "method requires cvv",
+                    method="post",
+                    path="/orders",
+                    field="payment",
+                ),
+                bos_finding(
+                    "webhook-removed",
+                    "webhook 'orderCancelled' removed",
+                    method="",
+                    path="",
+                    field="orderCancelled",
+                ),
+                bos_finding(
+                    "webhook-operation-removed",
+                    "webhook 'orderCreated' operation POST removed",
+                    method="post",
+                    path="",
+                    field="orderCreated",
+                ),
+            ],
             [
                 oas_finding(
                     "request-property-const-added",
-                    "the `id` request property const value `1.00` was added",
-                    operation="PUT",
-                    path="/pet",
+                    "the `` request property const value `v1` was added",
+                    operation="POST",
+                    path="/job",
+                ),
+                oas_finding(
+                    "response-property-const-changed",
+                    "the `` response property const value changed from `x` to `y` "
+                    "for the status `200`",
+                    operation="GET",
+                    path="/list",
+                ),
+                oas_finding(
+                    "request-property-dependent-required-changed",
+                    "the `payment` request property dependentRequired for `method` "
+                    "was updated: `cvv added`",
+                    operation="POST",
+                    path="/orders",
                 ),
                 oas_finding(
                     "webhook-removed",
-                    "webhook `agent_environment_expired` removed",
+                    "webhook `orderCancelled` removed",
                     operation="POST",
-                    path="webhook:agent_environment_expired",
+                    path="webhook:orderCancelled",
+                ),
+                oas_finding(
+                    "api-removed-without-deprecation",
+                    "API removed without deprecation",
+                    operation="POST",
+                    path="webhook:orderCreated",
                 ),
             ],
         )
-        self.assertEqual(comparison["matched_keys_count"], 0)
-        self.assertEqual(comparison["oasdiff_only_keys_count"], 2)
+        self.assertEqual(comparison["matched_keys_count"], 5)
+        self.assertEqual(comparison["oasdiff_only_keys_count"], 0)
         self.assertEqual(comparison["bloodoas_only_keys_count"], 0)
+
+    def test_callback_removal_is_extra_rule_not_needs_review(self):
+        comparison = run.normalize_comparison(
+            [
+                bos_finding(
+                    "callback-removed",
+                    "POST /orders callback 'onEvent' removed",
+                    method="post",
+                    path="/orders",
+                    field="onEvent",
+                )
+            ],
+            [],
+        )
+        self.assertEqual(comparison["bloodoas_only_keys_count"], 1)
+        self.assertEqual(
+            comparison["bloodoas_only"][0]["category"],
+            "bloodoas-extra-rule",
+        )
 
 
 class ComparisonClassificationTests(unittest.TestCase):
