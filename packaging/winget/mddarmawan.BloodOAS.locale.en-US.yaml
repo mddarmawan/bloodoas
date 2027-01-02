@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+PackageIdentifier: mddarmawan.BloodOAS
+PackageVersion: 0.21.0
+PackageLocale: en-US
+Publisher: mddarmawan
+PublisherUrl: https://github.com/mddarmawan
+PublisherSupportUrl: https://github.com/mddarmawan/bloodoas/issues
+Author: mddarmawan
+PackageName: BloodOAS
+PackageUrl: https://github.com/mddarmawan/bloodoas
+License: Apache-2.0
+LicenseUrl: https://github.com/mddarmawan/bloodoas/blob/main/LICENSE
+ShortDescription: Find breaking OpenAPI changes, explain them, and get a fixed spec.
+Description: |-
+  BloodOAS compares two OpenAPI specs and reports changes that break existing clients.
+  It can explain each finding, write a fixed revision, or record accepted breaks with an
+  expiry. It reads YAML or JSON from files or git refs and does not upload specs anywhere.
+  Output formats are text, JSON, SARIF, GitHub annotations and Markdown.
+Moniker: bloodoas
+Tags:
+- api
+- breaking-changes
+- cli
+- openapi
+- sarif
+- swagger
+ReleaseNotesUrl: https://github.com/mddarmawan/bloodoas/releases/tag/v0.21.0
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

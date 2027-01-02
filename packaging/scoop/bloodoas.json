@@ -1,0 +1,31 @@
+{
+    "version": "0.21.0",
+    "description": "Find breaking OpenAPI changes, explain them, and get a fixed spec",
+    "homepage": "https://github.com/mddarmawan/bloodoas",
+    "license": "Apache-2.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/mddarmawan/bloodoas/releases/download/v0.21.0/bloodoas-windows-x64.exe",
+            "hash": "10a675e4f1eaefbb13282c3bb96cb0613f857255ac157d154439e6350e2681a5"
+        }
+    },
+    "bin": [
+        [
+            "bloodoas-windows-x64.exe",
+            "bloodoas"
+        ]
+    ],
+    "checkver": {
+        "github": "https://github.com/mddarmawan/bloodoas"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/mddarmawan/bloodoas/releases/download/v$version/bloodoas-windows-x64.exe",
+                "hash": {
+                    "url": "$baseurl/SHA256SUMS.txt"
+                }
+            }
+        }
+    }
+}
