@@ -433,13 +433,27 @@ def _oas_param(text):
 def _oas_param_property(text):
     """Parse oasdiff text for an object-valued parameter property update."""
     loc, name = _oas_param(text)
+    prop = None
+    if not loc:
+        # oasdiff uses separate IDs and "request header's property" wording
+        # for a few header parameter property checks.
+        header = re.search(
+            r"`([^`]+)`\s+request header's property\s+`([^`]+)`",
+            text,
+        )
+        if header:
+            loc = "header"
+            name = header.group(1)
+            prop = normalize_prop_oas(header.group(2))
     if not loc:
         return None, None, None
-    prop = None
+    if prop is not None:
+        return loc, name, prop
     patterns = (
         r"the\s+`([^`]+)`\s+property\s+of\s+the\s+`(?:query|header|cookie|path)`",
         r"the\s+property\s+`([^`]+)`\s+of\s+the\s+`(?:query|header|cookie|path)`",
         r"removed\s+the\s+(?:required\s+)?property\s+`([^`]+)`\s+from\s+the",
+        r"new\s+required\s+property\s+`([^`]+)`\s+to\s+the",
         r"`type`\s+of\s+property\s+`([^`]+)`",
         r"property\s+`([^`]+)`\s+of\s+the",
     )
@@ -574,7 +588,24 @@ def oasdiff_entries(finding):
             add(family, _prop_target(prop or "", "request"))
 
     if oid in ("api-removed-without-deprecation", "api-removed-with-deprecation"):
+        if isinstance(path, str) and path.startswith("webhook:"):
+            name = path.split(":", 1)[1]
+            target = "webhook:%s" % name
+            if operation:
+                target = "%s:%s" % (target, str(operation).upper())
+            add("webhook-operation-removed", target, entry_scope="global")
+            return entries
         add("operation-removed", "operation")
+        return entries
+    if oid in (
+        "webhook-removed",
+        "webhook-removed-before-sunset",
+        "webhook-removed-with-deprecation",
+    ):
+        name = _first(r"webhook\s+`([^`]+)`", text) or ""
+        if not name and isinstance(path, str) and path.startswith("webhook:"):
+            name = path.split(":", 1)[1]
+        add("webhook-removed", "webhook:%s" % name, entry_scope="global")
         return entries
     if oid in ("response-removed", "response-success-status-removed", "response-non-success-status-removed"):
         status = _oas_status(text) or _first(r"`(\d+)`", text) or "?"
@@ -667,6 +698,78 @@ def oasdiff_entries(finding):
     if oid == "request-body-became-enum":
         add("request-body-enum-added", "request:schema")
         return entries
+    if oid in (
+        "request-property-const-added",
+        "request-property-const-changed",
+        "request-property-const-removed",
+    ):
+        add_prop("const-changed", _oas_request_prop(text), "request", None)
+        return entries
+    if oid in (
+        "request-body-const-added",
+        "request-body-const-changed",
+        "request-body-const-removed",
+    ):
+        add("const-changed", "request:schema")
+        return entries
+    if oid in (
+        "response-property-const-added",
+        "response-property-const-changed",
+        "response-property-const-removed",
+    ):
+        add_prop(
+            "const-changed",
+            _oas_response_prop(text),
+            "response",
+            _oas_status(text),
+        )
+        return entries
+    if oid in (
+        "response-body-const-added",
+        "response-body-const-changed",
+        "response-body-const-removed",
+    ):
+        add(
+            "const-changed",
+            "response:%s:schema" % (_oas_status(text) or "?"),
+        )
+        return entries
+    if oid in (
+        "request-property-dependent-required-added",
+        "request-property-dependent-required-changed",
+        "request-property-dependent-required-removed",
+    ):
+        add_prop("dependent-required-changed", _oas_request_prop(text), "request", None)
+        return entries
+    if oid in (
+        "request-body-dependent-required-added",
+        "request-body-dependent-required-changed",
+        "request-body-dependent-required-removed",
+    ):
+        add("dependent-required-changed", "request:schema")
+        return entries
+    if oid in (
+        "response-property-dependent-required-added",
+        "response-property-dependent-required-changed",
+        "response-property-dependent-required-removed",
+    ):
+        add_prop(
+            "dependent-required-changed",
+            _oas_response_prop(text),
+            "response",
+            _oas_status(text),
+        )
+        return entries
+    if oid in (
+        "response-body-dependent-required-added",
+        "response-body-dependent-required-changed",
+        "response-body-dependent-required-removed",
+    ):
+        add(
+            "dependent-required-changed",
+            "response:%s:schema" % (_oas_status(text) or "?"),
+        )
+        return entries
     if oid == "request-property-became-enum":
         add_prop("request-property-enum-added", _oas_request_prop(text), "request", None)
         return entries
@@ -682,7 +785,12 @@ def oasdiff_entries(finding):
         loc, name = _oas_param(text)
         add("parameter-required-added", "param:%s:%s" % (loc, name))
         return entries
-    if oid == "request-parameter-property-became-required":
+    if oid in (
+        "request-parameter-property-became-required",
+        "new-required-request-parameter-property",
+        "new-required-request-header-property",
+        "request-header-property-became-required",
+    ):
         loc, name, prop = _oas_param_property(text)
         add(
             "parameter-property-required-added",

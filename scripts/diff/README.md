@@ -72,7 +72,15 @@ Each public base gets the deterministic mutations in `mutations.py`:
   `request-additional-properties-tightened`, `request-body-constraint-tightened`,
   `response-body-constraint-loosened`, `request-property-read-only-added`,
   `response-property-write-only-added`, `response-header-type-changed`,
-  `request-media-type-removed`, `response-content-schema-removed`.
+  `request-media-type-removed`, `response-content-schema-removed`;
+- 0.21 families: `parameter-property-required-added`,
+  `parameter-property-removed`, `parameter-property-type-changed`,
+  `parameter-property-enum-values-removed`,
+  `parameter-property-nullable-changed`, `type-list-narrowed`,
+  `type-list-widened`, `request-body-enum-added`;
+- backlog probes: `const-added`, `const-changed`,
+  `dependent-required-added`, `dependent-required-changed`,
+  `webhook-removed`, `webhook-operation-removed`, `callback-removed`.
 
 Mutations discover their target dynamically in document order, resolve and clone
 local `$ref` targets before editing, and validate every generated revision before
@@ -100,6 +108,12 @@ converts BloodOAS dotted paths and `[]` array markers (`customer.email`,
 expands to a removal key plus a required-addition key to match oasdiff's split
 output. Security requirement removal is compared by scheme because BloodOAS
 reports global removal once while oasdiff reports inherited endpoint removal.
+OpenAPI 3.1 type-list changes map onto `type-list-narrowed` and
+`type-list-widened`, including oasdiff scalar-type IDs whose text carries a
+comma-separated type list. Header-specific parameter property IDs map onto the
+parameter-property families. Backlog oasdiff checks with no BloodOAS rule yet
+(const, dependentRequired, and webhooks) map to structured keys but remain
+oasdiff-only coverage gaps; callbacks have no active oasdiff check.
 
 A finding counts as matched when any of its keys is present on the other side.
 Multiple oasdiff findings with the same key (for example several enum values or
@@ -115,6 +129,8 @@ id. Unmatched BloodOAS findings are classified as:
 - `needs-review`: unexpected and worth investigating.
 
 `test_normalize.py` covers the oasdiff-to-BloodOAS mappings for the 0.20.0 body,
-header, union and nullability rules, including response body constraint findings
-whose oasdiff text omits the status code, and checks that genuinely different
-changes still remain unmatched.
+header, union and nullability rules, the 0.21.0 parameter-object property,
+type-list and request-body enum families, and structured keys for backlog
+const, dependentRequired, and webhook findings. It also checks response body
+constraint findings whose oasdiff text omits the status code and verifies that
+genuinely different changes still remain unmatched.

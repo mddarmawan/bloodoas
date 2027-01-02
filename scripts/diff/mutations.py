@@ -1183,6 +1183,815 @@ def mutation_response_content_schema_removed(doc):
     return None
 
 
+def _is_openapi_31(doc):
+    version = doc.get("openapi")
+    return isinstance(version, str) and version.startswith("3.1")
+
+
+def _type_list_label(values):
+    return " | ".join(str(value) for value in values)
+
+
+def _scalar_value(schema_type):
+    if schema_type == "string":
+        return "bloodoas_only"
+    if schema_type in ("integer", "number"):
+        return 1
+    if schema_type == "boolean":
+        return True
+    return None
+
+
+def _allows_null(schema):
+    if not isinstance(schema, dict):
+        return False
+    if schema.get("nullable") is True:
+        return True
+    schema_type = schema.get("type")
+    return isinstance(schema_type, list) and "null" in schema_type
+
+
+def _iter_object_parameters(rev):
+    """Yield non-path parameters whose resolved schema is an object with properties."""
+    for path, item, method, op in _iter_ops(rev):
+        for holder in (item, op):
+            params = holder.get("parameters")
+            if not isinstance(params, list):
+                continue
+            for idx, param in enumerate(params):
+                if not isinstance(param, dict):
+                    continue
+                resolved = _resolve_ref(rev, param) if "$ref" in param else param
+                if not isinstance(resolved, dict):
+                    continue
+                location = resolved.get("in")
+                if location not in ("query", "header", "cookie"):
+                    continue
+                schema = resolved.get("schema")
+                if not isinstance(schema, dict):
+                    continue
+                resolved_schema = _resolve_ref(rev, schema) if "$ref" in schema else schema
+                if not isinstance(resolved_schema, dict):
+                    continue
+                props = resolved_schema.get("properties")
+                if not isinstance(props, dict) or not props:
+                    continue
+                yield (
+                    path,
+                    method,
+                    op,
+                    holder,
+                    params,
+                    idx,
+                    param,
+                    resolved,
+                    resolved_schema,
+                )
+
+
+def _live_parameter(params, idx, param, resolved):
+    if "$ref" in param:
+        clone = copy.deepcopy(resolved)
+        params[idx] = clone
+        return clone
+    return resolved
+
+
+def _live_parameter_schema(rev, live_param):
+    schema = live_param.get("schema")
+    if not isinstance(schema, dict):
+        return None
+    if "$ref" in schema:
+        resolved = _resolve_ref(rev, schema)
+        if not isinstance(resolved, dict):
+            return None
+        clone = copy.deepcopy(resolved)
+        live_param["schema"] = clone
+        return clone
+    return schema
+
+
+def _object_parameter_props(resolved_schema):
+    props = resolved_schema.get("properties")
+    if not isinstance(props, dict):
+        return {}
+    return props
+
+
+def mutation_parameter_property_required_added(doc):
+    rev = copy.deepcopy(doc)
+    for (
+        path,
+        method,
+        _op,
+        _holder,
+        params,
+        idx,
+        param,
+        resolved,
+        resolved_schema,
+    ) in _iter_object_parameters(rev):
+        props = _object_parameter_props(resolved_schema)
+        required = resolved_schema.get("required")
+        required_names = (
+            {name for name in required if isinstance(name, str)}
+            if isinstance(required, list)
+            else set()
+        )
+        candidates = sorted(name for name in props if name not in required_names)
+        if not candidates:
+            continue
+        prop = candidates[0]
+        live_param = _live_parameter(params, idx, param, resolved)
+        live_schema = _live_parameter_schema(rev, live_param)
+        if not isinstance(live_schema, dict):
+            continue
+        live_required = live_schema.get("required")
+        if isinstance(live_required, list):
+            live_schema["required"] = list(live_required) + [prop]
+        else:
+            live_schema["required"] = [prop]
+        return rev, "made property %r of %s parameter %r required for %s %s" % (
+            prop,
+            resolved.get("in"),
+            resolved.get("name"),
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_parameter_property_removed(doc):
+    rev = copy.deepcopy(doc)
+    for (
+        path,
+        method,
+        _op,
+        _holder,
+        params,
+        idx,
+        param,
+        resolved,
+        resolved_schema,
+    ) in _iter_object_parameters(rev):
+        props = _object_parameter_props(resolved_schema)
+        if len(props) < 2:
+            continue
+        prop = sorted(props.keys())[0]
+        live_param = _live_parameter(params, idx, param, resolved)
+        live_schema = _live_parameter_schema(rev, live_param)
+        if not isinstance(live_schema, dict):
+            continue
+        live_props = live_schema.get("properties")
+        if not isinstance(live_props, dict) or prop not in live_props:
+            continue
+        del live_props[prop]
+        if isinstance(live_schema.get("required"), list):
+            live_schema["required"] = [
+                name for name in live_schema["required"] if name != prop
+            ]
+        return rev, "removed property %r from %s parameter %r for %s %s" % (
+            prop,
+            resolved.get("in"),
+            resolved.get("name"),
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_parameter_property_type_changed(doc):
+    rev = copy.deepcopy(doc)
+    toggles = {
+        "string": "integer",
+        "integer": "string",
+        "number": "string",
+        "boolean": "string",
+    }
+    for (
+        path,
+        method,
+        _op,
+        _holder,
+        params,
+        idx,
+        param,
+        resolved,
+        resolved_schema,
+    ) in _iter_object_parameters(rev):
+        props = _object_parameter_props(resolved_schema)
+        chosen = None
+        for prop_name in sorted(props.keys()):
+            prop_schema = _resolve_ref(rev, props[prop_name])
+            if not isinstance(prop_schema, dict):
+                continue
+            old_type = prop_schema.get("type")
+            if old_type in toggles:
+                chosen = (prop_name, old_type, toggles[old_type])
+                break
+        if chosen is None:
+            continue
+        prop_name, old_type, new_type = chosen
+        live_param = _live_parameter(params, idx, param, resolved)
+        live_schema = _live_parameter_schema(rev, live_param)
+        live_prop = _inline_property(rev, live_schema, prop_name)
+        if not isinstance(live_prop, dict):
+            continue
+        live_prop["type"] = new_type
+        return rev, "changed property %r type %s -> %s of %s parameter %r for %s %s" % (
+            prop_name,
+            old_type,
+            new_type,
+            resolved.get("in"),
+            resolved.get("name"),
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_parameter_property_enum_values_removed(doc):
+    rev = copy.deepcopy(doc)
+    for (
+        path,
+        method,
+        _op,
+        _holder,
+        params,
+        idx,
+        param,
+        resolved,
+        resolved_schema,
+    ) in _iter_object_parameters(rev):
+        props = _object_parameter_props(resolved_schema)
+        chosen = None
+        for prop_name in sorted(props.keys()):
+            prop_schema = _resolve_ref(rev, props[prop_name])
+            if not isinstance(prop_schema, dict):
+                continue
+            enum = prop_schema.get("enum")
+            if isinstance(enum, list) and len(enum) >= 2:
+                chosen = (prop_name, enum[0])
+                break
+        if chosen is None:
+            continue
+        prop_name, removed_value = chosen
+        live_param = _live_parameter(params, idx, param, resolved)
+        live_schema = _live_parameter_schema(rev, live_param)
+        live_prop = _inline_property(rev, live_schema, prop_name)
+        if not isinstance(live_prop, dict):
+            continue
+        enum = live_prop.get("enum")
+        if not isinstance(enum, list) or len(enum) < 2:
+            continue
+        live_prop["enum"] = enum[1:]
+        return rev, (
+            "removed enum value %r from property %r of %s parameter %r for %s %s"
+            % (
+                removed_value,
+                prop_name,
+                resolved.get("in"),
+                resolved.get("name"),
+                method.upper(),
+                path,
+            )
+        )
+    return None
+
+
+def mutation_parameter_property_nullable_changed(doc):
+    rev = copy.deepcopy(doc)
+    for (
+        path,
+        method,
+        _op,
+        _holder,
+        params,
+        idx,
+        param,
+        resolved,
+        resolved_schema,
+    ) in _iter_object_parameters(rev):
+        props = _object_parameter_props(resolved_schema)
+        chosen = None
+        for prop_name in sorted(props.keys()):
+            prop_schema = _resolve_ref(rev, props[prop_name])
+            if _allows_null(prop_schema):
+                chosen = prop_name
+                break
+        if chosen is None:
+            continue
+        live_param = _live_parameter(params, idx, param, resolved)
+        live_schema = _live_parameter_schema(rev, live_param)
+        live_prop = _inline_property(rev, live_schema, chosen)
+        if not isinstance(live_prop, dict):
+            continue
+        if live_prop.get("nullable") is True:
+            live_prop["nullable"] = False
+        schema_type = live_prop.get("type")
+        if isinstance(schema_type, list) and "null" in schema_type:
+            remaining = [value for value in schema_type if value != "null"]
+            if not remaining:
+                continue
+            live_prop["type"] = remaining[0] if len(remaining) == 1 else remaining
+        if _allows_null(live_prop):
+            continue
+        return rev, (
+            "made property %r of %s parameter %r non-nullable for %s %s"
+            % (
+                chosen,
+                resolved.get("in"),
+                resolved.get("name"),
+                method.upper(),
+                path,
+            )
+        )
+    return None
+
+
+def mutation_type_list_narrowed(doc):
+    if not _is_openapi_31(doc):
+        return None
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        if not isinstance(root, dict):
+            continue
+        target = None
+        root_type = root.get("type")
+        if isinstance(root_type, list):
+            non_null = [value for value in root_type if value != "null"]
+            if non_null and len(root_type) > 1:
+                target = ("root", None, non_null[0], list(root_type))
+        if target is None:
+            props = root.get("properties")
+            if isinstance(props, dict):
+                for prop_name in sorted(props.keys()):
+                    prop_schema = _resolve_ref(rev, props[prop_name])
+                    if not isinstance(prop_schema, dict):
+                        continue
+                    prop_type = prop_schema.get("type")
+                    if not isinstance(prop_type, list):
+                        continue
+                    non_null = [value for value in prop_type if value != "null"]
+                    if non_null and len(prop_type) > 1:
+                        target = ("property", prop_name, non_null[0], list(prop_type))
+                        break
+        if target is None:
+            continue
+        kind, prop_name, removed_type, old_types = target
+        new_types = list(old_types)
+        new_types.remove(removed_type)
+        if not new_types:
+            continue
+        schema = _prepare_request_schema(rev, op)
+        if not isinstance(schema, dict):
+            continue
+        if kind == "root":
+            schema["type"] = new_types
+            where = "request schema"
+        else:
+            live_prop = _inline_property(rev, schema, prop_name)
+            if not isinstance(live_prop, dict):
+                continue
+            live_prop["type"] = new_types
+            where = "request property %r" % prop_name
+        return rev, "narrowed %s type list %s -> %s for %s %s" % (
+            where,
+            _type_list_label(old_types),
+            _type_list_label(new_types),
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_type_list_widened(doc):
+    if not _is_openapi_31(doc):
+        return None
+    rev = copy.deepcopy(doc)
+    scalar_types = ("string", "integer", "number", "boolean")
+    for path, item, method, op in _iter_ops(rev):
+        responses = op.get("responses")
+        if not isinstance(responses, dict):
+            continue
+        for status in _status_keys(responses):
+            raw = responses.get(status)
+            if not isinstance(raw, dict):
+                continue
+            resp = _resolve_ref(rev, raw)
+            if not isinstance(resp, dict):
+                continue
+            media = _media_schema(resp)
+            if not media:
+                continue
+            root = _resolve_ref(rev, media["schema"])
+            if not isinstance(root, dict):
+                continue
+            target = None
+            root_type = root.get("type")
+            if isinstance(root_type, str) and root_type in scalar_types:
+                target = ("root", None, root_type)
+            if target is None:
+                props = root.get("properties")
+                if isinstance(props, dict):
+                    for prop_name in sorted(props.keys()):
+                        prop_schema = _resolve_ref(rev, props[prop_name])
+                        if not isinstance(prop_schema, dict):
+                            continue
+                        prop_type = prop_schema.get("type")
+                        if isinstance(prop_type, str) and prop_type in scalar_types:
+                            target = ("property", prop_name, prop_type)
+                            break
+            if target is None:
+                continue
+            kind, prop_name, old_type = target
+            added_type = "number" if old_type != "number" else "string"
+            new_types = [old_type, added_type]
+            live_resp = _inline_dict(rev, responses, status)
+            schema = _clone_response_schema(rev, live_resp)
+            if not isinstance(schema, dict):
+                continue
+            if kind == "root":
+                schema["type"] = new_types
+                where = "response schema"
+            else:
+                live_prop = _inline_property(rev, schema, prop_name)
+                if not isinstance(live_prop, dict):
+                    continue
+                live_prop["type"] = new_types
+                where = "response property %r" % prop_name
+            return rev, "widened %s type list %s -> %s in %s %s %s" % (
+                where,
+                old_type,
+                _type_list_label(new_types),
+                method.upper(),
+                path,
+                status,
+            )
+    return None
+
+
+def mutation_request_body_enum_added(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        if not isinstance(root, dict):
+            continue
+        target = None
+        root_type = root.get("type")
+        if isinstance(root_type, str) and root_type in ("string", "integer", "number", "boolean"):
+            if "enum" not in root:
+                target = ("root", None, root_type)
+        if target is None and root_type == "array":
+            items = _resolve_ref(rev, root.get("items"))
+            if isinstance(items, dict):
+                item_type = items.get("type")
+                if (
+                    isinstance(item_type, str)
+                    and item_type in ("string", "integer", "number", "boolean")
+                    and "enum" not in items
+                ):
+                    target = ("items", None, item_type)
+        if target is None:
+            for keyword in ("oneOf", "anyOf"):
+                branches = root.get(keyword)
+                if not isinstance(branches, list):
+                    continue
+                for index, branch in enumerate(branches):
+                    resolved_branch = _resolve_ref(rev, branch)
+                    if not isinstance(resolved_branch, dict):
+                        continue
+                    branch_type = resolved_branch.get("type")
+                    if (
+                        isinstance(branch_type, str)
+                        and branch_type in ("string", "integer", "number", "boolean")
+                        and "enum" not in resolved_branch
+                    ):
+                        target = (keyword, index, branch_type)
+                        break
+                if target is not None:
+                    break
+        if target is None:
+            continue
+        kind, branch_index, value_type = target
+        value = _scalar_value(value_type)
+        schema = _prepare_request_schema(rev, op)
+        if not isinstance(schema, dict):
+            continue
+        if kind == "root":
+            schema["enum"] = [value]
+            where = "request body schema"
+        elif kind == "items":
+            live_items = _inline_items(rev, schema)
+            if not isinstance(live_items, dict):
+                continue
+            live_items["enum"] = [value]
+            where = "request body array items"
+        else:
+            branches = schema.get(kind)
+            if not isinstance(branches, list) or branch_index >= len(branches):
+                continue
+            branch = branches[branch_index]
+            if isinstance(branch, dict) and "$ref" in branch:
+                resolved_branch = _resolve_ref(rev, branch)
+                if not isinstance(resolved_branch, dict):
+                    continue
+                branch = copy.deepcopy(resolved_branch)
+                branches[branch_index] = branch
+            if not isinstance(branch, dict):
+                continue
+            branch["enum"] = [value]
+            where = "request body %s branch" % kind
+        return rev, "added enum [%r] to %s of %s %s" % (
+            value,
+            where,
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_const_added(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        if not isinstance(root, dict):
+            continue
+        props = root.get("properties")
+        if not isinstance(props, dict):
+            continue
+        chosen = None
+        for prop_name, prop_schema in props.items():
+            resolved_prop = _resolve_ref(rev, prop_schema)
+            if not isinstance(resolved_prop, dict):
+                continue
+            if "const" in resolved_prop or "enum" in resolved_prop:
+                continue
+            if resolved_prop.get("readOnly") is True:
+                continue
+            prop_type = resolved_prop.get("type")
+            if prop_type in ("string", "integer", "number", "boolean"):
+                chosen = (prop_name, prop_type)
+                break
+        if chosen is None:
+            continue
+        prop_name, prop_type = chosen
+        value = _scalar_value(prop_type)
+        if prop_type == "string":
+            value = "bloodoas_const"
+        schema = _prepare_request_schema(rev, op)
+        live_prop = _inline_property(rev, schema, prop_name)
+        if not isinstance(live_prop, dict):
+            continue
+        live_prop["const"] = value
+        return rev, "added const %r to request property %r for %s %s" % (
+            value,
+            prop_name,
+            method.upper(),
+            path,
+        )
+    return None
+
+
+def mutation_const_changed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        if not isinstance(root, dict):
+            continue
+        props = root.get("properties")
+        if not isinstance(props, dict):
+            continue
+        chosen = None
+        for prop_name, prop_schema in props.items():
+            resolved_prop = _resolve_ref(rev, prop_schema)
+            if not isinstance(resolved_prop, dict) or "const" not in resolved_prop:
+                continue
+            old_value = resolved_prop.get("const")
+            if isinstance(old_value, str):
+                new_value = old_value + "_changed"
+            elif isinstance(old_value, bool):
+                new_value = not old_value
+            elif isinstance(old_value, (int, float)):
+                new_value = old_value + 1
+            else:
+                continue
+            chosen = (prop_name, old_value, new_value)
+            break
+        if chosen is None:
+            continue
+        prop_name, old_value, new_value = chosen
+        schema = _prepare_request_schema(rev, op)
+        live_prop = _inline_property(rev, schema, prop_name)
+        if not isinstance(live_prop, dict):
+            continue
+        live_prop["const"] = new_value
+        return rev, "changed request property %r const %r -> %r for %s %s" % (
+            prop_name,
+            old_value,
+            new_value,
+            method.upper(),
+            path,
+        )
+    for path, item, method, op in _iter_ops(rev):
+        responses = op.get("responses")
+        if not isinstance(responses, dict):
+            continue
+        for status in _status_keys(responses):
+            raw = responses.get(status)
+            if not isinstance(raw, dict):
+                continue
+            resp = _resolve_ref(rev, raw)
+            if not isinstance(resp, dict):
+                continue
+            media = _media_schema(resp)
+            if not media:
+                continue
+            root = _resolve_ref(rev, media["schema"])
+            if not isinstance(root, dict):
+                continue
+            props = root.get("properties")
+            if not isinstance(props, dict):
+                continue
+            chosen = None
+            for prop_name, prop_schema in props.items():
+                resolved_prop = _resolve_ref(rev, prop_schema)
+                if not isinstance(resolved_prop, dict) or "const" not in resolved_prop:
+                    continue
+                old_value = resolved_prop.get("const")
+                if isinstance(old_value, str):
+                    new_value = old_value + "_changed"
+                elif isinstance(old_value, bool):
+                    new_value = not old_value
+                elif isinstance(old_value, (int, float)):
+                    new_value = old_value + 1
+                else:
+                    continue
+                chosen = (prop_name, old_value, new_value)
+                break
+            if chosen is None:
+                continue
+            prop_name, old_value, new_value = chosen
+            live_resp = _inline_dict(rev, responses, status)
+            schema = _clone_response_schema(rev, live_resp)
+            live_prop = _inline_property(rev, schema, prop_name)
+            if not isinstance(live_prop, dict):
+                continue
+            live_prop["const"] = new_value
+            return rev, (
+                "changed response property %r const %r -> %r in %s %s %s"
+                % (
+                    prop_name,
+                    old_value,
+                    new_value,
+                    method.upper(),
+                    path,
+                    status,
+                )
+            )
+    return None
+
+
+def mutation_dependent_required_added(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        if not isinstance(root, dict):
+            continue
+        props = root.get("properties")
+        if not isinstance(props, dict) or len(props) < 2:
+            continue
+        if "dependentRequired" in root:
+            continue
+        names = sorted(props.keys())
+        trigger, dependent = names[0], names[1]
+        schema = _prepare_request_schema(rev, op)
+        if not isinstance(schema, dict):
+            continue
+        schema["dependentRequired"] = {trigger: [dependent]}
+        return rev, (
+            "added request body dependentRequired %r -> [%r] for %s %s"
+            % (trigger, dependent, method.upper(), path)
+        )
+    return None
+
+
+def mutation_dependent_required_changed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        body = _request_body_resolved(rev, op)
+        if not isinstance(body, dict):
+            continue
+        _media_type, entry = _media_entry(body)
+        if entry is None:
+            continue
+        root = _resolve_ref(rev, entry["schema"])
+        if not isinstance(root, dict):
+            continue
+        deps = root.get("dependentRequired")
+        if not isinstance(deps, dict) or not deps:
+            continue
+        trigger = next(iter(deps.keys()))
+        current = deps.get(trigger)
+        if not isinstance(current, list) or not current:
+            continue
+        props = root.get("properties") if isinstance(root.get("properties"), dict) else {}
+        replacement = None
+        for name in sorted(props.keys()):
+            if name != trigger and name not in current:
+                replacement = name
+                break
+        if replacement is None:
+            continue
+        schema = _prepare_request_schema(rev, op)
+        if not isinstance(schema, dict):
+            continue
+        live_deps = schema.get("dependentRequired")
+        if not isinstance(live_deps, dict) or trigger not in live_deps:
+            continue
+        live_deps[trigger] = list(live_deps[trigger]) + [replacement]
+        return rev, (
+            "changed request body dependentRequired %r to also require %r for %s %s"
+            % (trigger, replacement, method.upper(), path)
+        )
+    return None
+
+
+def mutation_webhook_removed(doc):
+    rev = copy.deepcopy(doc)
+    webhooks = rev.get("webhooks")
+    if not isinstance(webhooks, dict) or not webhooks:
+        return None
+    name = next(iter(webhooks.keys()))
+    del webhooks[name]
+    return rev, "removed webhook %r" % name
+
+
+def mutation_webhook_operation_removed(doc):
+    rev = copy.deepcopy(doc)
+    webhooks = rev.get("webhooks")
+    if not isinstance(webhooks, dict) or not webhooks:
+        return None
+    for name, item in webhooks.items():
+        if not isinstance(item, dict):
+            continue
+        for method in HTTP_METHODS:
+            if isinstance(item.get(method), dict):
+                del item[method]
+                return rev, "removed %s operation from webhook %r" % (
+                    method.upper(),
+                    name,
+                )
+    return None
+
+
+def mutation_callback_removed(doc):
+    rev = copy.deepcopy(doc)
+    for path, item, method, op in _iter_ops(rev):
+        callbacks = op.get("callbacks")
+        if not isinstance(callbacks, dict) or not callbacks:
+            continue
+        name = next(iter(callbacks.keys()))
+        del callbacks[name]
+        return rev, "removed callback %r from %s %s" % (
+            name,
+            method.upper(),
+            path,
+        )
+    return None
+
+
 MUTATIONS = (
     ("op-removed", "remove first GET operation", mutation_op_removed),
     (
@@ -1279,6 +2088,81 @@ MUTATIONS = (
         "response-content-schema-removed",
         "remove the schema from first response media type that has one",
         mutation_response_content_schema_removed,
+    ),
+    (
+        "parameter-property-required-added",
+        "make first optional property of first object query/header/cookie parameter required",
+        mutation_parameter_property_required_added,
+    ),
+    (
+        "parameter-property-removed",
+        "remove first property from first object query/header/cookie parameter with multiple properties",
+        mutation_parameter_property_removed,
+    ),
+    (
+        "parameter-property-type-changed",
+        "toggle scalar type of first property in first object query/header/cookie parameter",
+        mutation_parameter_property_type_changed,
+    ),
+    (
+        "parameter-property-enum-values-removed",
+        "remove first enum value from first enum property of an object query/header/cookie parameter",
+        mutation_parameter_property_enum_values_removed,
+    ),
+    (
+        "parameter-property-nullable-changed",
+        "make first nullable property of an object query/header/cookie parameter non-nullable",
+        mutation_parameter_property_nullable_changed,
+    ),
+    (
+        "type-list-narrowed",
+        "remove a non-null type from first OpenAPI 3.1 request schema/property type list",
+        mutation_type_list_narrowed,
+    ),
+    (
+        "type-list-widened",
+        "convert first OpenAPI 3.1 response scalar schema/property to a wider type list",
+        mutation_type_list_widened,
+    ),
+    (
+        "request-body-enum-added",
+        "add a single-value enum to first unenumerated scalar request body root, array items or union branch",
+        mutation_request_body_enum_added,
+    ),
+    (
+        "const-added",
+        "add const to first unenumerated scalar request property",
+        mutation_const_added,
+    ),
+    (
+        "const-changed",
+        "change first existing const on a request or response body property",
+        mutation_const_changed,
+    ),
+    (
+        "dependent-required-added",
+        "add dependentRequired entry to first request body object schema with two properties",
+        mutation_dependent_required_added,
+    ),
+    (
+        "dependent-required-changed",
+        "extend first existing dependentRequired entry in a request body object schema",
+        mutation_dependent_required_changed,
+    ),
+    (
+        "webhook-removed",
+        "remove first top-level webhook",
+        mutation_webhook_removed,
+    ),
+    (
+        "webhook-operation-removed",
+        "remove first operation from first top-level webhook",
+        mutation_webhook_operation_removed,
+    ),
+    (
+        "callback-removed",
+        "remove first callback from first operation that declares callbacks",
+        mutation_callback_removed,
     ),
 )
 
