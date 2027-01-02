@@ -1,0 +1,123 @@
+openapi: 3.1.0
+info:
+  title: Contract extensions
+  version: 1.1.0
+paths:
+  /orders:
+    post:
+      summary: Create order
+      callbacks:
+        onCancel:
+          '{$request.body#/cancelUrl}':
+            post:
+              responses:
+                '200':
+                  description: ok
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              dependentRequired:
+                card: [billing_address, bank]
+                coupon: [promo_code]
+              properties:
+                card:
+                  type: string
+                billing_address:
+                  type: string
+                coupon:
+                  type: string
+                promo_code:
+                  type: string
+                bank:
+                  type: string
+                payment:
+                  type: object
+                  dependentRequired:
+                    method: [token, cvv]
+                  properties:
+                    method:
+                      type: string
+                    token:
+                      type: string
+                    cvv:
+                      type: string
+                shipping:
+                  type: object
+                  properties:
+                    expedited:
+                      type: boolean
+                    phone:
+                      type: string
+      responses:
+        '200':
+          description: Order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                  details:
+                    type: string
+                  extra:
+                    type: string
+  /profile:
+    get:
+      summary: Profile
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  prefs:
+                    type: object
+                    properties:
+                      theme:
+                        type: string
+                      contrast:
+                        type: string
+  /safe:
+    get:
+      summary: Safe direction
+      responses:
+        '200':
+          description: Safe
+          content:
+            application/json:
+              schema:
+                type: object
+                dependentRequired:
+                  a: [b]
+                properties:
+                  a:
+                    type: string
+                  b:
+                    type: string
+  /new-dep:
+    post:
+      summary: New dependency
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              dependentRequired:
+                a: [b]
+              properties:
+                a:
+                  type: string
+                b:
+                  type: string
+      responses:
+        '204':
+          description: Accepted
+webhooks:
+  orderCreated: {}

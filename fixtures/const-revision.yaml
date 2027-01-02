@@ -1,0 +1,128 @@
+openapi: 3.1.0
+info:
+  title: Const rules
+  version: 1.1.0
+paths:
+  /mode:
+    post:
+      summary: Post mode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: string
+              const: stream
+      responses:
+        '204':
+          description: Accepted
+  /job:
+    post:
+      summary: Create job
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  const: batch
+                region:
+                  type: string
+                  const: eu
+                legacy:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                    const: v1
+      responses:
+        '204':
+          description: Accepted
+  /value:
+    post:
+      summary: Submit value
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: string
+                  const: b
+                - type: integer
+      responses:
+        '204':
+          description: Accepted
+  /list:
+    get:
+      summary: Get list
+      responses:
+        '200':
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                  const: y
+  /item:
+    get:
+      summary: Get item
+      responses:
+        '200':
+          description: Item
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: string
+                    const: closed
+                  mode:
+                    type: string
+                  locked:
+                    type: string
+                    const: fixed
+                  added:
+                    type: integer
+                    const: 5
+  /version:
+    get:
+      summary: Version
+      responses:
+        '200':
+          description: Version
+          content:
+            application/json:
+              schema:
+                type: string
+                const: v2
+  /root-add:
+    post:
+      summary: Add root const
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: string
+              const: fixed
+      responses:
+        '204':
+          description: Accepted
+  /root-drop:
+    get:
+      summary: Drop root const
+      responses:
+        '200':
+          description: Root value
+          content:
+            application/json:
+              schema:
+                type: string

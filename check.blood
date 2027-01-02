@@ -79,6 +79,11 @@ pub fn check_specs(old: Value, new: Value) -> Vec<Finding> {
     append_findings(mut findings, schema.type_list_narrowed)
     append_findings(mut findings, schema.type_list_widened)
     append_findings(mut findings, schema.request_body_enum_added)
+    append_findings(mut findings, schema.const_findings)
+    append_findings(mut findings, schema.dependent_required_changed)
+    check_webhook_removed(old, new, mut findings)
+    check_webhook_operations_removed(old, new, mut findings)
+    check_callback_removed(old, new, ops, mut findings)
     findings
 }
 
@@ -859,6 +864,54 @@ pub fn fix_specs(old: Value, new: Value) -> FixResult {
                 subject: f.subject.clone(),
                 action: "removed the added request enum restriction",
             })
+        } else if f.rule == "const-changed" {
+            let next = fix_flag_restored_from_base(old, move fixed, f.old_pointer, f.pointer, "const")
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the base const value",
+            })
+        } else if f.rule == "request-const-added" {
+            let next = fix_flag_restored_from_base(old, move fixed, f.old_pointer, f.pointer, "const")
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "removed the added const restriction",
+            })
+        } else if f.rule == "dependent-required-changed" {
+            let next = fix_flag_restored_from_base(old, move fixed, f.old_pointer, f.pointer, "dependentRequired")
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the base dependentRequired map",
+            })
+        } else if f.rule == "webhook-removed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the webhook from the base spec",
+            })
+        } else if f.rule == "webhook-operation-removed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the webhook operation from the base spec",
+            })
+        } else if f.rule == "callback-removed" {
+            let next = fix_media_type_removed(old, move fixed, f.old_pointer, f.pointer)
+            fixed = next
+            applied.push(FixRecord {
+                rule: f.rule.clone(),
+                subject: f.subject.clone(),
+                action: "restored the callback from the base spec",
+            })
         }
     }
     let repaired = repair_imported_refs(old, fixed)
@@ -1311,6 +1364,8 @@ pub struct SchemaFindings {
     pub type_list_narrowed: Vec<Finding>,
     pub type_list_widened: Vec<Finding>,
     pub request_body_enum_added: Vec<Finding>,
+    pub const_findings: Vec<Finding>,
+    pub dependent_required_changed: Vec<Finding>,
 }
 
 priv fn append_findings(mut findings: Vec<Finding>, list: Vec<Finding>) {
@@ -1355,7 +1410,7 @@ priv fn is_object_like(spec: Value, ptr: str) -> bool {
     let node = node_opt ?? .Null
     if !(node is .Map { .. }) { return false }
     if map_has(node, "properties") || map_has(node, "allOf") || map_has(node, "required") ||
-        map_has(node, "oneOf") || map_has(node, "anyOf") {
+        map_has(node, "oneOf") || map_has(node, "anyOf") || map_has(node, "dependentRequired") {
         return true
     }
     match map_lookup(node, "type") {
@@ -1593,6 +1648,7 @@ priv fn schema_fields_equal(old_node: Value, new_node: Value) -> bool {
     if !field_equal(old_node, new_node, "additionalProperties") { return false }
     if !field_equal(old_node, new_node, "readOnly") { return false }
     if !field_equal(old_node, new_node, "writeOnly") { return false }
+    if !field_equal(old_node, new_node, "dependentRequired") { return false }
     true
 }
 
@@ -1878,6 +1934,8 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
     let type_list_narrowed: Vec<Finding> = []
     let type_list_widened: Vec<Finding> = []
     let request_body_enum_added: Vec<Finding> = []
+    let const_findings: Vec<Finding> = []
+    let dependent_required_changed: Vec<Finding> = []
     for i in 0..pairs.len() {
         let pair = pairs[i].clone()
         let op = pair.op.clone()
@@ -1935,6 +1993,11 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
             old, new, op, ou, nu2, old_props, new_props, prefix, mut type_list_narrowed, mut type_list_widened
         )
         check_request_body_enum_added_pair(old, new, op, ou, nu2, prefix, mut request_body_enum_added)
+        check_const_property_pair(
+            old, new, op, ou, old_props, new_props, prefix, mut const_findings
+        )
+        check_nested_root_const_pair(old, new, op, ou, nu2, prefix, mut const_findings)
+        check_dependent_required_pair(old, new, op, ou, nu2, prefix, mut dependent_required_changed)
     }
     SchemaFindings {
         required_added,
@@ -1965,6 +2028,8 @@ priv fn collect_schema_findings(old: Value, new: Value, ops: Vec<OpRef>) -> Sche
         type_list_narrowed,
         type_list_widened,
         request_body_enum_added,
+        const_findings,
+        dependent_required_changed,
     }
 }
 
@@ -4627,6 +4692,9 @@ priv fn compare_root_type_nodes(
             })
         }
     }
+    eval_const_change(
+        old, new, op, code, schema_text, mut findings, field, old_ptr, new_ptr
+    )
     if old_type == "array" && new_type == "array" {
         let old_items_opt = items_schema_ptr(old, old_ptr)
         let new_items_opt = items_schema_ptr(new, new_ptr)
@@ -5807,6 +5875,332 @@ priv fn check_parameter_property_nullable_changed(
                         message: "Property '${pe.name}' of parameter '${pair.param.name}' (${pair.param.location}) of $verb ${pair.op.path} allowed null before but no longer does; clients that send null will break. Run `bloodoas fix` to allow null again.",
                     })
                 }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Const values, dependentRequired, webhooks and callbacks
+// ---------------------------------------------------------------------------
+
+priv fn eval_const_change(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    code: str,
+    schema_text: str,
+    mut findings: Vec<Finding>,
+    field: str,
+    old_ptr: str,
+    new_ptr: str,
+) {
+    let old_node = pointer_view(old, old_ptr) ?? .Null
+    let new_node = pointer_view(new, new_ptr) ?? .Null
+    let old_has = map_has(old_node, "const")
+    let new_has = map_has(new_node, "const")
+    let verb = method_upper(op.method)
+    let where_text = if code.len() == 0 { "request" } else { "response ${code}" }
+    if old_has && new_has {
+        if field_equal(old_node, new_node, "const") { return }
+        let old_label = scalar_text(map_lookup(old_node, "const") ?? .Null)
+        let new_label = scalar_text(map_lookup(new_node, "const") ?? .Null)
+        let subject = "$verb ${op.path} $where_text $schema_text const changed ($old_label -> $new_label)"
+        findings.push(Finding {
+            rule: "const-changed",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: code.clone(),
+            field: field.clone(),
+            pointer: new_ptr.clone(),
+            old_pointer: old_ptr.clone(),
+            subject,
+            message: "The const value on $where_text $schema_text of $verb ${op.path} changed from $old_label to $new_label; clients that send or expect the base value break. Run `bloodoas fix` to restore it.",
+        })
+    } else if old_has {
+        if code.len() == 0 { return }
+        let old_label = scalar_text(map_lookup(old_node, "const") ?? .Null)
+        let subject = "$verb ${op.path} $where_text $schema_text const changed ($old_label -> (unset))"
+        findings.push(Finding {
+            rule: "const-changed",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: code.clone(),
+            field: field.clone(),
+            pointer: new_ptr.clone(),
+            old_pointer: old_ptr.clone(),
+            subject,
+            message: "The const restriction on $where_text $schema_text of $verb ${op.path} (${code}) was removed ($old_label); servers can now return other values that clients do not handle. Run `bloodoas fix` to restore it.",
+        })
+    } else if new_has {
+        if code.len() > 0 { return }
+        let new_label = scalar_text(map_lookup(new_node, "const") ?? .Null)
+        let subject = "$verb ${op.path} $where_text $schema_text const restriction added: $new_label"
+        findings.push(Finding {
+            rule: "request-const-added",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: "",
+            field: field.clone(),
+            pointer: new_ptr.clone(),
+            old_pointer: old_ptr.clone(),
+            subject,
+            message: "Request $schema_text of $verb ${op.path} now restricts the value to $new_label; clients that send other values can now fail validation. Run `bloodoas fix` to remove the restriction.",
+        })
+    }
+}
+
+priv fn check_const_property_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    old_props: Vec<PropUse>,
+    new_props: Vec<PropUse>,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    if old_props.len() == 0 || new_props.len() == 0 { return }
+    for pe in old_props {
+        let found = find_prop(new_props, pe.name)
+        if found is .Some(np) {
+            let name = field_display(prefix, pe.name)
+            let schema_text = "property '$name'"
+            eval_const_change(
+                old, new, op, ou.response_code, schema_text, mut findings, pe.name,
+                pe.pointer, np.pointer
+            )
+        }
+    }
+}
+
+priv fn check_nested_root_const_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    if !is_nested_schema_root(prefix) { return }
+    let schema_text = "property '$prefix'"
+    eval_const_change(
+        old, new, op, ou.response_code, schema_text, mut findings, prefix,
+        ou.pointer, nu.pointer
+    )
+}
+
+priv fn dep_fields(map: Value, key: str) -> Vec<str> {
+    if !(map is .Map { .. }) { return [] }
+    string_list(map_lookup(map, key) ?? .Null)
+}
+
+priv fn dep_request_added_text(old_node: Value, new_node: Value) -> str {
+    let old_map = map_lookup(old_node, "dependentRequired") ?? .Null
+    let new_map = map_lookup(new_node, "dependentRequired") ?? .Null
+    let labels: Vec<str> = []
+    if new_map is .Map { entries } {
+        for e in entries {
+            let new_fields = string_list(e.value)
+            let old_fields = dep_fields(old_map, e.key)
+            let added: Vec<str> = []
+            for f in new_fields {
+                if !string_list_has(old_fields, f) { added.push(f.clone()) }
+            }
+            if added.len() > 0 {
+                let joined = std.text.join(added, ", ")
+                labels.push("${e.key} requires $joined")
+            }
+        }
+    }
+    std.text.join(labels, "; ")
+}
+
+priv fn dep_response_removed_text(old_node: Value, new_node: Value) -> str {
+    let old_map = map_lookup(old_node, "dependentRequired") ?? .Null
+    let new_map = map_lookup(new_node, "dependentRequired") ?? .Null
+    let labels: Vec<str> = []
+    if old_map is .Map { entries } {
+        for e in entries {
+            let old_fields = string_list(e.value)
+            let new_fields = dep_fields(new_map, e.key)
+            let removed: Vec<str> = []
+            for f in old_fields {
+                if !string_list_has(new_fields, f) { removed.push(f.clone()) }
+            }
+            if removed.len() > 0 {
+                let joined = std.text.join(removed, ", ")
+                labels.push("${e.key} no longer requires $joined")
+            }
+        }
+    }
+    std.text.join(labels, "; ")
+}
+
+priv fn check_dependent_required_pair(
+    old: Value,
+    new: Value,
+    op: OpRef,
+    ou: SchemaUse,
+    nu: SchemaUse,
+    prefix: str,
+    mut findings: Vec<Finding>,
+) {
+    let old_node = pointer_view(old, ou.pointer) ?? .Null
+    let new_node = pointer_view(new, nu.pointer) ?? .Null
+    let verb = method_upper(op.method)
+    let schema_text = if prefix.len() == 0 { "schema" } else { "property '$prefix'" }
+    if ou.response_code == "" {
+        let change_text = dep_request_added_text(old_node, new_node)
+        if change_text.len() == 0 { return }
+        let subject = "$verb ${op.path} request $schema_text dependentRequired added: $change_text"
+        findings.push(Finding {
+            rule: "dependent-required-changed",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: "",
+            field: prefix.clone(),
+            pointer: nu.pointer.clone(),
+            old_pointer: ou.pointer.clone(),
+            subject,
+            message: "Request $schema_text of $verb ${op.path} now requires additional fields when another field is present: $change_text; clients that omit them can now fail validation. Run `bloodoas fix` to restore the base dependentRequired map.",
+        })
+    } else {
+        let change_text = dep_response_removed_text(old_node, new_node)
+        if change_text.len() == 0 { return }
+        let subject = "$verb ${op.path} response ${ou.response_code} $schema_text dependentRequired removed: $change_text"
+        findings.push(Finding {
+            rule: "dependent-required-changed",
+            severity: .Error,
+            path: op.path.clone(),
+            old_path: op.old_path.clone(),
+            method: op.method.clone(),
+            response_code: ou.response_code.clone(),
+            field: prefix.clone(),
+            pointer: nu.pointer.clone(),
+            old_pointer: ou.pointer.clone(),
+            subject,
+            message: "Response $schema_text of $verb ${op.path} (${ou.response_code}) no longer enforces conditional field requirements: $change_text; servers can now return objects that omit fields clients expected. Run `bloodoas fix` to restore the base dependentRequired map.",
+        })
+    }
+}
+
+priv fn check_webhook_removed(old: Value, new: Value, mut findings: Vec<Finding>) {
+    let old_webhooks = map_lookup(old, "webhooks") ?? .Null
+    let new_webhooks = map_lookup(new, "webhooks") ?? .Null
+    if old_webhooks is .Map { entries } {
+        for e in entries {
+            if e.key.starts_with("x-") { continue }
+            let removed = match map_lookup(new_webhooks, e.key) {
+                .Some(nv) => !(nv is .Map { .. }),
+                .None => true,
+            }
+            if !removed { continue }
+            let esc = pointer_escape(e.key)
+            let ptr = "/webhooks/${esc}"
+            let subject = "webhook '${e.key}' removed"
+            findings.push(Finding {
+                rule: "webhook-removed",
+                severity: .Error,
+                path: "",
+                old_path: "",
+                method: "",
+                response_code: "",
+                field: e.key.clone(),
+                pointer: ptr.clone(),
+                old_pointer: ptr,
+                subject,
+                message: "Webhook '${e.key}' from the base spec is missing in the revision; receivers lose the documented webhook contract. Run `bloodoas fix` to restore it.",
+            })
+        }
+    }
+}
+
+priv fn check_webhook_operations_removed(old: Value, new: Value, mut findings: Vec<Finding>) {
+    let old_webhooks = map_lookup(old, "webhooks") ?? .Null
+    let new_webhooks = map_lookup(new, "webhooks") ?? .Null
+    if old_webhooks is .Map { entries } {
+        for we in entries {
+            if we.key.starts_with("x-") { continue }
+            if !(we.value is .Map { .. }) { continue }
+            if map_has(we.value, "$$ref") { continue }
+            let new_entry_opt = map_lookup(new_webhooks, we.key)
+            if new_entry_opt is .None { continue }
+            let new_entry = match new_entry_opt {
+                .Some(v) => v,
+                .None => continue,
+            }
+            if !(new_entry is .Map { .. }) { continue }
+            if map_has(new_entry, "$$ref") { continue }
+            let we_ptr = "/webhooks/${pointer_escape(we.key)}"
+            if we.value is .Map { entries: ops } {
+                for op in ops {
+                    if !is_http_method(op.key) { continue }
+                    if !(op.value is .Map { .. }) { continue }
+                    let present = match map_lookup(new_entry, op.key) {
+                        .Some(nv) => nv is .Map { .. },
+                        .None => false,
+                    }
+                    if present { continue }
+                    let mptr = "${we_ptr}/${pointer_escape(op.key)}"
+                    let verb = method_upper(op.key)
+                    let subject = "webhook '${we.key}' operation $verb removed"
+                    findings.push(Finding {
+                        rule: "webhook-operation-removed",
+                        severity: .Error,
+                        path: "",
+                        old_path: "",
+                        method: op.key.clone(),
+                        response_code: "",
+                        field: we.key.clone(),
+                        pointer: mptr.clone(),
+                        old_pointer: mptr,
+                        subject,
+                        message: "Operation $verb of webhook '${we.key}' was removed; receivers that handle that webhook event lose the documented request contract. Run `bloodoas fix` to restore it.",
+                    })
+                }
+            }
+        }
+    }
+}
+
+priv fn check_callback_removed(old: Value, new: Value, ops: Vec<OpRef>, mut findings: Vec<Finding>) {
+    for op in ops {
+        let old_op = operation_view(old, op.old_path, op.method) ?? .Null
+        let new_op = operation_view(new, op.path, op.method) ?? .Null
+        let old_callbacks = map_lookup(old_op, "callbacks") ?? .Null
+        let new_callbacks = map_lookup(new_op, "callbacks") ?? .Null
+        if old_callbacks is .Map { entries } {
+            let verb = method_upper(op.method)
+            let old_op_ptr = operation_pointer(op.old_path, op.method)
+            let new_op_ptr = operation_pointer(op.path, op.method)
+            for ce in entries {
+                if ce.key.starts_with("x-") { continue }
+                if map_has(new_callbacks, ce.key) { continue }
+                let esc = pointer_escape(ce.key)
+                let subject = "$verb ${op.path} callback '${ce.key}' removed"
+                findings.push(Finding {
+                    rule: "callback-removed",
+                    severity: .Error,
+                    path: op.path.clone(),
+                    old_path: op.old_path.clone(),
+                    method: op.method.clone(),
+                    response_code: "",
+                    field: ce.key.clone(),
+                    pointer: "${new_op_ptr}/callbacks/${esc}",
+                    old_pointer: "${old_op_ptr}/callbacks/${esc}",
+                    subject,
+                    message: "Callback '${ce.key}' of $verb ${op.path} was removed; clients that expose that callback URL no longer receive the documented callbacks. Run `bloodoas fix` to restore it.",
+                })
             }
         }
     }
