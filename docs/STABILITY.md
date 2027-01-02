@@ -1,6 +1,6 @@
 # Stability and compatibility policy
 
-Status: this document describes BloodOAS 0.21.0. BloodOAS is pre-1.0 and listed as early in the
+Status: this document describes BloodOAS 0.22.0. BloodOAS is pre-1.0 and listed as early in the
 README. Until 1.0, minor releases may add rules, commands, output formats and fields, and may
 change contracts listed here when a release note calls it out. Patch releases fix defects without
 changing the contracts below. Pin an exact version when your workflow depends on finding strings
@@ -15,7 +15,7 @@ Rule IDs are the stable identifiers used by `--fail-on`, `bloodoas.yaml`, `blood
 `explain`, SARIF `ruleId` and JSON `rule`. IDs use kebab-case and are listed by
 `bloodoas rules --json`.
 
-All 66 rules in 0.21.0 default to `error`. The `Severity` type also supports `warning`, and policy
+All 72 rules in 0.22.0 default to `error`. The `Severity` type also supports `warning`, and policy
 can override any rule to `error`, `warn` or `off`. Compatibility rules:
 
 - Adding a rule is a minor release change.
@@ -410,7 +410,7 @@ may break compatibility:
 - JSON field changes follow the `schemaVersion` rules under
   [Machine-readable output versioning](#machine-readable-output-versioning). Removing a field
   or changing its shape without a version bump is a bug.
-- There is no automated deprecation warning in the 0.21.0 CLI. Deprecations are announced in
+- There is no automated deprecation warning in the 0.22.0 CLI. Deprecations are announced in
   `CHANGELOG.md` and the affected docs. The project does not use git tags as mutable aliases:
   `vX.Y.Z` tags are immutable.
 

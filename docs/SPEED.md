@@ -6,15 +6,15 @@ them.
 
 ## Environment
 
-- **Date:** 2027-01-01
+- **Date:** 2027-01-02
 - **Machine:** Apple Silicon (macOS arm64, Darwin 27.3.1), 8 cores
-- **Toolchain:** Blood 0.0.28, `blood build --opt s -o bench/tools/bloodoas` (matching release builds)
+- **Toolchain:** Blood 0.0.30, `blood build --opt s -o bench/tools/bloodoas` (matching release builds)
 
 ## Tools and commands
 
 | Tool | Version | Where it came from | Timed command |
 |---|---|---|---|
-| bloodoas | 0.21.0 | built from this checkout with `--opt s` | `bloodoas check base rev` |
+| bloodoas | 0.22.0 | built from this checkout with `--opt s` | `bloodoas check base rev` |
 | oasdiff | 1.46.0 | `oasdiff_1.46.0_darwin_all.tar.gz` GitHub release | `oasdiff breaking base rev` |
 | openapi-changes | 0.6.0 | `openapi-changes_0.6.0_darwin_arm64.tar.gz` GitHub release | `openapi-changes report base rev` |
 
@@ -41,7 +41,7 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
 
 ## Caveats
 
-- **Different rule sets.** `bloodoas` implements 66 rules and prints a text or JSON report;
+- **Different rule sets.** `bloodoas` implements 72 rules and prints a text or JSON report;
   `oasdiff breaking` implements a much larger rule catalogue; `openapi-changes report` emits a JSON
   report from its own engine. The table compares the cost of loading and analyzing the same two
   documents with each tool's natural command, not identical work.
@@ -65,10 +65,11 @@ The Stripe revision is generated deterministically by `bench/run.sh` from the do
   borrowed-view schema traversal and size-optimized release/WASM builds, and 0.21.0 adds eight
   rules (66 total), `schemaVersion: 1` JSON reports, golden format tests and CI guardrails. Peak
   RSS on Stripe moved from 68.4 MB up to 79.1 MB during rule growth and dropped to 67.1 MB in
-  0.20.0 (68.2 MB in 0.21.0); release binaries built with `--opt s` are 1.05 MB in 0.21.0 and WASM
-  built with `--lto full --opt z` is 692 KB (243 KB gzip). The 0.21.0 run was slower for all three
-  tools (oasdiff 1950.6 ms, openapi-changes 1058.7 ms) while BloodOAS measured 238.1 ms. Rerun
-  `bench/run.sh` to see numbers for your machine and load.
+  0.20.0 (68.2 MB in 0.21.0, 68.1 MB in 0.22.0); release binaries built with `--opt s` are 0.90 MB
+  in 0.22.0 after the Blood 0.0.30 toolchain upgrade, and WASM built with `--lto full --opt z` is
+  550 KB (194 KB gzip). The 0.21.0 run was slower for all three tools (oasdiff 1950.6 ms,
+  openapi-changes 1058.7 ms) while BloodOAS measured 238.1 ms; 0.22.0 adds six rules (72 total)
+  and measures 200.7 ms on Stripe. Rerun `bench/run.sh` to see numbers for your machine and load.
 - **Exit codes differ by design.** `bloodoas check` exits 1 when breaking changes reach `fail_on`
   (default `error`). `oasdiff breaking` exits 0 unless `--fail-on` is passed; `openapi-changes
   report` exits 0. Timings measure analysis, not failure policy.
@@ -93,15 +94,15 @@ Raw output from the run shown in the README:
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.21.0 | 5.4 | 5.1 | 4.1 | 2.3 | 1.05 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 16.4 | 16.4 | 14.8 | 20.8 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 36.8 | 36.5 | 33.1 | 36.5 | 56.34 | 0 |
+| bloodoas | bloodoas 0.22.0 | 3.7 | 3.7 | 3.4 | 2.1 | 0.90 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 12.9 | 13.4 | 12.1 | 22.1 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 28.6 | 28.7 | 27.5 | 37.1 | 56.34 | 0 |
 
 ### Stripe OpenAPI 3 (8317513 bytes, 431 paths, one operation removed)
 
 | Tool | Version | Median ms | Mean ms | Min ms | Peak RSS MB | Binary MB | Exit |
 |---|---|---:|---:|---:|---:|---:|---:|
-| bloodoas | bloodoas 0.21.0 | 238.1 | 238.8 | 232.4 | 68.2 | 1.05 | 1 |
-| oasdiff | oasdiff version 1.46.0 | 1950.6 | 2041.9 | 1880.0 | 713.1 | 37.88 | 0 |
-| openapi-changes | 0.6.0 | 1058.7 | 1069.1 | 1008.8 | 635.9 | 56.34 | 0 |
+| bloodoas | bloodoas 0.22.0 | 200.7 | 202.1 | 197.5 | 68.1 | 0.90 | 1 |
+| oasdiff | oasdiff version 1.46.0 | 1569.4 | 1560.6 | 1489.3 | 702.4 | 37.88 | 0 |
+| openapi-changes | 0.6.0 | 767.4 | 776.0 | 727.0 | 626.9 | 56.34 | 0 |
 ```

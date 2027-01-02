@@ -1,7 +1,7 @@
 # BloodOAS on Windows
 
 BloodOAS ships a native Windows x64 binary, `bloodoas-windows-x64.exe`. The release workflow
-builds it on `windows-latest` with Blood 0.0.28 and publishes it next to the Linux and macOS
+builds it on `windows-latest` with Blood 0.0.30 and publishes it next to the Linux and macOS
 binaries, with its SHA-256 entry in `SHA256SUMS.txt`.
 
 Windows support covers x64 only. ARM64 Windows and 32-bit Windows are not built.
@@ -82,19 +82,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git fetch --depth=1 origin ${{ github.base_ref }}
-      - uses: mddarmawan/bloodoas@v0.21.0
+      - uses: mddarmawan/bloodoas@v0.22.0
         with:
           base: origin/${{ github.base_ref }}:openapi.yaml
           revision: openapi.yaml
           version: "vX.Y.Z" # a release that includes bloodoas-windows-x64.exe
 ```
 
-The action default for `version` is `v0.21.0`, which includes `bloodoas-windows-x64.exe`.
+The action default for `version` is `v0.22.0`, which includes `bloodoas-windows-x64.exe`.
 Pass `version` explicitly if you need a different release.
 
 ## Build from source on Windows
 
-The release job on `windows-latest` installs Blood 0.0.28 and builds with:
+The release job on `windows-latest` installs Blood 0.0.30 and builds with:
 
 ```powershell
 $env:BLOOD_CPU = 'generic'
@@ -110,7 +110,7 @@ Build requirements:
 
 | Requirement | Notes |
 |---|---|
-| Blood 0.0.28 | Upstream publishes `blood-0.0.28-windows-x86_64.zip` (SHA-256 `096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b`). Install it with `tools/install/install.ps1` from the `v0.0.28` tag. Windows cannot auto-download a pinned toolchain, so install 0.0.28 explicitly when `package.blood` pins it. |
+| Blood 0.0.30 | Upstream publishes `blood-0.0.30-windows-x86_64.zip` (SHA-256 `cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec`). Install it with `tools/install/install.ps1` from the `v0.0.30` tag. Windows cannot auto-download a pinned toolchain, so install 0.0.30 explicitly when `package.blood` pins it. |
 | LLVM | `clang.exe` and `lld-link.exe`, Clang 16 or newer. The release job downloads LLVM 21.1.8 (`clang+llvm-21.1.8-x86_64-pc-windows-msvc.tar.xz`, SHA-256 `749d22f565fcd5718dbed06512572d0e5353b502c03fe1f7f17ee8b8aca21a47`), sets `BLOOD_CC` to its `clang.exe` and puts its `bin` directory on PATH. |
 | Visual Studio Build Tools | Desktop C++ workload and a Windows 10 or 11 SDK for the UCRT and import libraries. The release job enters the x64 developer shell with `vswhere` and `Enter-VsDevShell`. |
 

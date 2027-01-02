@@ -17,7 +17,7 @@ environment variables:
 | `BLOODOAS_MAX_WASM` | 1,000,000 bytes (1 MB) | 625,935 bytes |
 | `BLOODOAS_MAX_WASM_GZIP` | 400,000 bytes (400 KB) | 223,696 bytes |
 
-The local binary value comes from `blood build -o bloodoas` with Blood 0.0.28,
+The local binary value comes from `blood build -o bloodoas` with Blood 0.0.30,
 matching the build command in `ci.yml`. The size-optimized release build
 (`--opt s`) measures 1,032,362 bytes on the same machine. The WASM values come
 from `scripts/build-wasm.sh` (`--lto full --opt z`), which writes identical copies
@@ -76,7 +76,7 @@ either ceiling:
 | BloodOAS Stripe peak RSS | 250 MB | 67.1 MB |
 
 The local values come from the committed `bench/results.md` (Apple M1 Pro,
-`--opt s` build, Blood 0.0.28). [SPEED.md](SPEED.md) records a wider observed
+`--opt s` build, Blood 0.0.30). [SPEED.md](SPEED.md) records a wider observed
 range on the same machine, with BloodOAS Stripe medians from 166 to 886 ms, and
 [PERFORMANCE_NOTES.md](PERFORMANCE_NOTES.md) records peak RSS from 67.1 to
 79.1 MB across recent builds. The 2,000 ms ceiling is about 2.3 times the top of

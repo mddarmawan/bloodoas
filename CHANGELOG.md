@@ -12,6 +12,24 @@ to npm; `0.13.1` is the first release published from CI with npm Trusted Publish
 
 ## [Unreleased]
 
+## [0.22.0] - 2027-01-02
+
+### Added
+
+- Add six rules (72 total): `const-changed`, `request-const-added`,
+  `dependent-required-changed`, `webhook-removed`, `webhook-operation-removed` and
+  `callback-removed`.
+- Add Windows packaging manifests under `packaging/`: Scoop manifest, WinGet 1.28 manifests for
+  `mddarmawan.BloodOAS`, checksum update helper and packaging runbook.
+- Expand differential public mutations to cover the 0.21 rule families and backlog const,
+  dependentRequired, webhook and callback checks, with normalization unit tests.
+
+### Changed
+
+- Upgrade the pinned Blood toolchain from 0.0.28 to 0.0.30. Release binaries built with `--opt s`
+  shrink to 0.90 MB and WASM to 550 KB (194 KB gzip); check time and RSS are unchanged within noise.
+- Refresh benchmark results, stat cards and documentation for 0.22.0.
+
 ## [0.21.0] - 2027-01-01
 
 ### Added
