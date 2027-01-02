@@ -9,10 +9,10 @@ Status snapshot checked on 2027-01-01:
 | npm package `bloodoas` | Version `0.21.0` is latest on the registry | Existing release workflow owns publishing. Verify with `npm view bloodoas version`. |
 | GitHub release `v0.21.0` | Published with four binaries, npm tarball and `SHA256SUMS.txt` | Assets include `bloodoas-windows-x64.exe`. |
 | Browser playground | Live | <https://mddarmawan.github.io/bloodoas/playground.html> returned 200. |
-| Visual Studio Marketplace extension | Publisher created; ready to publish | Use manual VSIX upload or configure GitHub Actions OIDC Trusted Publishing (no PAT; global PATs retire Jan 27, 2027). |
-| Open VSX extension | Ready to publish; not listed | Listing URL returned 404. Run the Open VSX steps below with an Open VSX token. |
+| Visual Studio Marketplace extension | **Live and validated** | Published 2027-01-02 with OIDC Trusted Publishing, version `0.21.0`: <https://marketplace.visualstudio.com/items?itemName=mddarmawan.bloodoas-vscode> |
+| Open VSX extension | Deferred | Open VSX/Eclipse account creation was under maintenance; revisit later. Workflow skips Open VSX until `OVSX_PAT` or trusted publishing is configured. |
 | GitHub Action Marketplace listing | Ready to publish; not listed | `https://github.com/marketplace/actions/bloodoas` returned 404. Use GitHub's Marketplace publishing UI with a repository admin account. |
-| Awesome lists and directories | Not submitted | Five candidate lists are verified below. Submissions and topic changes need a GitHub account. |
+| Awesome lists and directories | Partially submitted | APIs.guru handled by adding the `openapi3` repo topic. Awesome API DevTools PR [#295](https://github.com/yosriady/awesome-api-devtools/pull/295) is open. OpenAPI.Tools, Awesome REST and Awesome Integration require waiting until the project is older or has more adoption. |
 
 ## Visual Studio Marketplace listing
 
@@ -246,7 +246,7 @@ URLs and repository metadata were checked on 2027-01-01 with GitHub API and HTTP
 
 ## Launch post drafts
 
-These drafts are not posted. They use the 0.21.0 benchmark numbers from [`docs/SPEED.md`](SPEED.md) and differential numbers from [`docs/DIFFERENTIAL.md`](DIFFERENTIAL.md). Update the VS Code wording only after the Marketplace or Open VSX listing is actually live, or keep it as written below ("VS Code extension in the repo, Marketplace/Open VSX publishing pending"). Check each community's self-promotion rules before posting.
+These drafts are not posted. They use the 0.21.0 benchmark numbers from [`docs/SPEED.md`](SPEED.md) and differential numbers from [`docs/DIFFERENTIAL.md`](DIFFERENTIAL.md). The Visual Studio Marketplace listing is live at <https://marketplace.visualstudio.com/items?itemName=mddarmawan.bloodoas-vscode>; Open VSX is deferred while its site/account flow is under maintenance. Check each community's self-promotion rules before posting.
 
 ### Hacker News
 
@@ -256,7 +256,7 @@ These drafts are not posted. They use the 0.21.0 benchmark numbers from [`docs/S
 
 I built BloodOAS, an OpenAPI 3.x breaking-change checker shipped as a single native binary. It compares a base and revision, reports 66 focused rules, explains each rule offline with `bloodoas explain <rule>`, and can rewrite the revision to stay backward-compatible with `bloodoas fix`.
 
-It runs on macOS arm64, Linux x64/arm64 and Windows x64, with an npm/WASM package, a browser playground that runs entirely client-side, a GitHub Action and a VS Code diagnostics extension in the repo (Marketplace and Open VSX listings are pending).
+It runs on macOS arm64, Linux x64/arm64 and Windows x64, with an npm/WASM package, a browser playground that runs entirely client-side, a GitHub Action and a VS Code diagnostics extension on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=mddarmawan.bloodoas-vscode) (Open VSX pending).
 
 0.21.0 benchmark on macOS arm64, 15 runs on one machine:
 
@@ -281,7 +281,7 @@ Suggested subreddits: r/api or r/webdev. Check each community's rules on self-pr
 
 I released BloodOAS 0.21.0, a breaking-change checker for OpenAPI 3.x specs. It compares a base and revision, reports 66 focused rules with an offline explanation for each, and can rewrite the revision so it stays backward-compatible. It also has policy levels in `bloodoas.yaml` and accepted breaks with a reason and expiry in `bloodoas.bless.yaml`.
 
-It is a single native binary for macOS arm64, Linux x64/arm64 and Windows x64, plus an npm/WASM package, browser playground, GitHub Action and VS Code extension in the repo.
+It is a single native binary for macOS arm64, Linux x64/arm64 and Windows x64, plus an npm/WASM package, browser playground, GitHub Action and VS Code extension on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=mddarmawan.bloodoas-vscode).
 
 On the 0.21.0 benchmark (macOS arm64, one machine): 5.4 ms on the Petstore fixture vs oasdiff 1.46.0 at 16.4 ms, 238.1 ms on the 8.3 MB Stripe spec vs oasdiff 1950.6 ms, 68.2 MB peak RSS vs 713.1 MB, and a 1.05 MB binary vs 37.9 MB. Rule sets differ, so read the method before comparing: docs/SPEED.md.
 
@@ -295,7 +295,7 @@ Draft thread, three posts:
 
 1. BloodOAS 0.21.0 is out: 66 focused OpenAPI breaking-change rules, offline explanations, and a `fix` command that rewrites the revision to stay compatible. Single 1.05 MB native binary, 692 KB WASM (243 KB gzip), Windows x64, macOS arm64, Linux x64/arm64, npm, browser playground.
 2. 0.21.0 benchmark on macOS arm64 (one machine): Petstore 5.4 ms vs oasdiff 16.4 ms; 8.3 MB Stripe spec 238.1 ms vs 1950.6 ms; peak RSS 68.2 MB vs 713.1 MB. Rule sets differ; method and variance: https://github.com/mddarmawan/bloodoas/blob/main/docs/SPEED.md
-3. Coverage: 78 spec pairs, 134 matched keys, 1 oasdiff-only, 55 BloodOAS-only in the differential; gaps: docs/RULE_COVERAGE.md + docs/DIFFERENTIAL.md. Repo: https://github.com/mddarmawan/bloodoas. VS Code extension in repo; Marketplace/Open VSX pending.
+3. Coverage: 78 spec pairs, 134 matched keys, 1 oasdiff-only, 55 BloodOAS-only in the differential; gaps: docs/RULE_COVERAGE.md + docs/DIFFERENTIAL.md. Repo: https://github.com/mddarmawan/bloodoas. VS Code extension: https://marketplace.visualstudio.com/items?itemName=mddarmawan.bloodoas-vscode (Open VSX pending).
 
 ### Dev.to
 
