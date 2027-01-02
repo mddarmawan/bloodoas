@@ -7,14 +7,16 @@ or local packaging.
 The `vscode-extension` workflow in `.github/workflows/vscode-extension.yml` runs checks, builds
 the native CLI, runs the integration test, packages the VSIX and uploads it as an artifact. It
 publishes to Visual Studio Marketplace and Open VSX only when a maintainer manually dispatches it on `main`
-with the `publish` input enabled and the `VSCE_PAT` / `OVSX_PAT` repository secrets configured. A
-missing secret is skipped with a notice.
+with the `publish` input enabled. Marketplace publishing uses OIDC Trusted Publishing with
+`id-token: write` and needs a Trusted Publishing policy configured on the publisher page. Open
+VSX uses the `OVSX_PAT` secret for the first publish (or trusted publishing after it is
+registered) and is skipped with a notice when neither is configured.
 
 ## Accounts and credentials
 
 | Target | Publisher or namespace | Credential | Where to store it |
 | --- | --- | --- | --- |
-| Visual Studio Marketplace | `mddarmawan` | Azure DevOps personal access token with `Marketplace (Manage)` scope | local `vsce login` credential store, or GitHub Actions secret `VSCE_PAT` |
+| Visual Studio Marketplace | `mddarmawan` | GitHub Actions OIDC trusted publishing (no PAT); manual upload or local sign-in for interactive publishing | Marketplace trusted publishing policy for `mddarmawan/bloodoas`, workflow `vscode-extension.yml` |
 | Open VSX | `mddarmawan` | Open VSX access token | password manager, shell variable `OVSX_PAT`, or GitHub Actions secret `OVSX_PAT` |
 
 Never commit a token or put one in `package.json`, `README.md` or a workflow file. Prefer reading
@@ -159,51 +161,38 @@ BloodOAS release includes extension changes. Do not rewrite older entries.
 1. Confirm the publisher `mddarmawan` exists at
    <https://marketplace.visualstudio.com/manage>. Create it there first if it does not exist. The
    published extension id is `mddarmawan.bloodoas-vscode`.
-2. Create an Azure DevOps personal access token at
-   <https://dev.azure.com/> under User settings > Personal access tokens. Set Organization to
-   **All accessible organizations** and grant the **Marketplace > Manage** scope. The Acquire
-   scope is not enough to publish. Set an expiry date and record it for renewal.
-3. Store the token locally for `vsce`:
-
-   ```sh
-   cd editors/vscode
-   npx --yes @vscode/vsce login mddarmawan
-   ```
-
-   Paste the token when prompted. To verify a token explicitly, export it as
-   `VSCE_PAT` and run `npx --yes @vscode/vsce verify-pat mddarmawan`. To remove a stored
-   credential, run `npx --yes @vscode/vsce logout mddarmawan`.
-
-4. For CI publishing, add the same token as a GitHub repository secret named `VSCE_PAT` under
-   Settings > Secrets and variables > Actions. Repository secret access is restricted to
-   maintainers.
-
+2. Global Azure DevOps PATs (All accessible organizations) are retired on January 27, 2027 and
+   should not be used for new automation. Configure GitHub Actions OIDC Trusted Publishing on the
+   publisher page instead: Trusted Publishing > Create policy with owner `mddarmawan`, repository
+   `bloodoas`, workflow filename `vscode-extension.yml`. Policies start Inactive and expire if
+   unused for 2 days. The publish job uses `id-token: write` and `vsce publish --oidc`; no PAT
+   secret is stored. For a one-off manual publish, upload the VSIX on the publisher page or use
+   `vsce login` with an interactive Microsoft account if your `vsce` version supports it.
 ### Publish commands
 
-From `editors/vscode` after the checks and packaging above pass:
+The recommended path is manual VSIX upload or the GitHub Actions workflow with OIDC.
 
-```sh
-npx --yes @vscode/vsce publish --no-dependencies
-```
+Manual upload: open <https://marketplace.visualstudio.com/manage/publishers/mddarmawan>, choose
+**New extension > Visual Studio Code**, upload the packaged VSIX and submit for review. This needs
+no PAT and works for the first release.
 
-This packages the current directory and uploads the version in `package.json`. To publish the
-already packaged VSIX, which is the same file uploaded as the CI artifact:
+CI publish with OIDC:
 
-```sh
-npx --yes @vscode/vsce publish --no-dependencies --packagePath bloodoas-vscode-0.21.0.vsix
-```
+1. On the publisher page, open **Trusted Publishing** and create a GitHub Actions policy for
+   owner `mddarmawan`, repository `bloodoas`, workflow filename `vscode-extension.yml`.
+2. Open Actions > `vscode-extension` > Run workflow on `main`, enable `publish`, and run it.
+3. The publish job requests an OIDC token (`id-token: write`) and runs
+   `npx --yes @vscode/vsce@4 publish --no-dependencies --packagePath ../../dist/bloodoas-vscode-*.vsix --oidc`.
+   A policy starts Inactive and expires if unused for 2 days, so trigger the workflow promptly
+   after creating it.
 
-For non-interactive use without `vsce login`, read the token into `VSCE_PAT`. `vsce` reads the
-`VSCE_PAT` environment variable automatically:
-
-```sh
-read -rs VSCE_PAT && export VSCE_PAT
-npx --yes @vscode/vsce publish --no-dependencies
-```
+Local PAT-based `vsce publish` commands still exist in older docs, but global Azure DevOps PATs
+(All accessible organizations) are retired on January 27, 2027. Do not add `VSCE_PAT` secrets
+for new automation.
 
 If a publish is interrupted and the version is already present, add `--skip-duplicate` for an
-idempotent retry. Without it, publishing an existing version fails, which is the expected signal
-to bump the version first.
+idempotent retry (supported by `vsce` publish commands). Without it, publishing an existing
+version fails, which is the expected signal to bump the version first.
 
 Verify the result by installing
 `code --install-extension mddarmawan.bloodoas-vscode` and opening
@@ -213,17 +202,21 @@ Verify the result by installing
 
 The `publish` job in `.github/workflows/vscode-extension.yml` runs only for a manual
 `workflow_dispatch` on `main` with the `publish` input set to true. It downloads the VSIX built
-by the `test` job and runs `vsce publish` with `VSCE_PAT` and `ovsx publish` with `OVSX_PAT`. If
-either secret is missing, that publish step is skipped with a notice. Push and pull request runs
-never publish.
+by the `test` job and runs `vsce publish --oidc` (OIDC Trusted Publishing, no PAT) and
+`ovsx publish` with `OVSX_PAT` when set. Push and pull request runs never publish.
 
 To use it:
 
-1. Configure the `VSCE_PAT` repository secret with a token that has `Marketplace (Manage)` scope
-   and the `OVSX_PAT` repository secret with an Open VSX token that can publish the `mddarmawan`
-   namespace.
-2. Open Actions > `vscode-extension` > Run workflow, select `main`, enable `publish`, and run it.
-3. Check the workflow log and both listings after it completes.
+1. On <https://marketplace.visualstudio.com/manage/publishers/mddarmawan>, open Trusted
+   Publishing and create a GitHub Actions policy for owner `mddarmawan`, repository `bloodoas`,
+   workflow filename `vscode-extension.yml`. Policies start Inactive and expire if unused for 2
+   days, so publish promptly after creating it.
+2. For Open VSX, add the `OVSX_PAT` repository secret for the first publish token (Open VSX
+   requires an existing active version before trusted publishing can be registered; after the
+   first release, register the GitHub Actions trusted publisher for namespace `mddarmawan` and
+   remove the secret).
+3. Open Actions > `vscode-extension` > Run workflow, select `main`, enable `publish`, and run it.
+4. Check the workflow log and both listings after it completes.
 
 ## Publish to Open VSX
 
@@ -269,10 +262,12 @@ after the namespace and token ownership are confirmed.
 - [ ] `npm test` passes with `BLOODOAS_BIN` set (33 tests, 0 skipped).
 - [ ] `npm run package:vsix` succeeds and the VSIX contains only runtime files, README,
       CHANGELOG and LICENSE.
-- [ ] Visual Studio Marketplace publisher `mddarmawan` exists and the PAT has `Marketplace
-      (Manage)` scope. `vsce login mddarmawan` or the `VSCE_PAT` secret is configured.
-- [ ] Open VSX namespace `mddarmawan` is owned and `OVSX_PAT` is available; the token is not
-      stored in the repository.
+- [ ] Visual Studio Marketplace publisher `mddarmawan` exists and either the VSIX is uploaded
+      manually or a Trusted Publishing policy exists for `mddarmawan/bloodoas`, workflow
+      `vscode-extension.yml` (no PAT secret).
+- [ ] Open VSX namespace `mddarmawan` is owned and the first publish has `OVSX_PAT` available
+      (afterwards register trusted publishing and remove the secret); the token is not stored in
+      the repository.
 - [ ] Root release tag `vX.Y.Z` and `release.yml` run are complete if this is a coordinated
       release.
 - [ ] The published Marketplace and Open VSX versions are verified, and the local VSIX is

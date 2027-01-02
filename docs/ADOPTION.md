@@ -9,7 +9,7 @@ Status snapshot checked on 2027-01-01:
 | npm package `bloodoas` | Version `0.21.0` is latest on the registry | Existing release workflow owns publishing. Verify with `npm view bloodoas version`. |
 | GitHub release `v0.21.0` | Published with four binaries, npm tarball and `SHA256SUMS.txt` | Assets include `bloodoas-windows-x64.exe`. |
 | Browser playground | Live | <https://mddarmawan.github.io/bloodoas/playground.html> returned 200. |
-| Visual Studio Marketplace extension | Ready to publish; not listed | Listing URL returned 404. Run the Marketplace steps below with an Azure DevOps PAT. |
+| Visual Studio Marketplace extension | Publisher created; ready to publish | Use manual VSIX upload or configure GitHub Actions OIDC Trusted Publishing (no PAT; global PATs retire Jan 27, 2027). |
 | Open VSX extension | Ready to publish; not listed | Listing URL returned 404. Run the Open VSX steps below with an Open VSX token. |
 | GitHub Action Marketplace listing | Ready to publish; not listed | `https://github.com/marketplace/actions/bloodoas` returned 404. Use GitHub's Marketplace publishing UI with a repository admin account. |
 | Awesome lists and directories | Not submitted | Five candidate lists are verified below. Submissions and topic changes need a GitHub account. |
@@ -95,30 +95,15 @@ unzip -l bloodoas-vscode-0.21.0.vsix
 rm -f bloodoas-vscode-*.vsix   # only after the listing is verified; keep the VSIX for upload until then
 ```
 
-PUBLISHING.md still shows `0.19.0` in some example command lines. Use the version from `editors/vscode/package.json`, currently `0.21.0`. The VSIX contains plain JavaScript with no runtime dependencies beyond VS Code and Node built-ins.
+Use the version from `editors/vscode/package.json`, currently `0.21.0`. The VSIX contains plain JavaScript with no runtime dependencies beyond VS Code and Node built-ins.
 
-Required account and token (manual step):
+Required account setup (manual step):
 
 1. Confirm the Visual Studio Marketplace publisher `mddarmawan` exists at <https://marketplace.visualstudio.com/manage>. Create it there if missing.
-2. Create an Azure DevOps personal access token at <https://dev.azure.com/> under User settings > Personal access tokens. Set Organization to **All accessible organizations** and grant **Marketplace > Manage**. Acquire alone is not enough. Record the expiry date.
-3. Store the token for `vsce`:
+2. For the first release, open the publisher page, choose **New extension > Visual Studio Code**, upload `bloodoas-vscode-0.21.0.vsix` and submit for review. Manual upload needs no PAT.
+3. For automated publishing, configure OIDC Trusted Publishing on the publisher page: Trusted Publishing > Create policy for owner `mddarmawan`, repository `bloodoas`, workflow filename `vscode-extension.yml`. Do not create a global Azure DevOps PAT; those are retired on January 27, 2027. The policy starts Inactive and expires if unused for 2 days.
 
-```sh
-cd editors/vscode
-npx --yes @vscode/vsce login mddarmawan
-```
-
-Paste the token when prompted. To use an environment variable instead, read it without echoing and export `VSCE_PAT`; `vsce` reads `VSCE_PAT` automatically. To verify the token explicitly, run `npx --yes @vscode/vsce verify-pat mddarmawan`.
-
-Publish after the checks and packaging pass:
-
-```sh
-npx --yes @vscode/vsce publish --no-dependencies
-# or publish the packaged VSIX:
-npx --yes @vscode/vsce publish --no-dependencies --packagePath bloodoas-vscode-0.21.0.vsix
-```
-
-For CI publishing, add the same token as the GitHub repository secret `VSCE_PAT` (and `OVSX_PAT` for Open VSX), then manually dispatch the `vscode-extension` workflow on `main` with the `publish` input enabled. The workflow only publishes on that manual dispatch. An interrupted publish can be retried with `--skip-duplicate` only when the same version is already present.
+For CI publishing, configure Marketplace Trusted Publishing for `mddarmawan/bloodoas` workflow `vscode-extension.yml` (no PAT secret). For Open VSX, add `OVSX_PAT` for the first release, then register Open VSX trusted publishing and remove it. Dispatch `vscode-extension` on `main` with `publish` enabled; the workflow only publishes on that manual dispatch. An interrupted publish can be retried with `--skip-duplicate` only when the same version is already present.
 
 Verify:
 
@@ -358,7 +343,7 @@ If you use oasdiff today, the migration guide maps commands, output formats, `.o
 
 ### Manual steps needing credentials or accounts
 
-- [ ] **Manual (Visual Studio Marketplace publisher and Azure DevOps PAT with Marketplace (Manage) scope):** confirm publisher `mddarmawan` exists, run `npx --yes @vscode/vsce login mddarmawan` or export `VSCE_PAT`, publish with `npx --yes @vscode/vsce publish --no-dependencies` (or dispatch `vscode-extension` with `publish` and secret `VSCE_PAT`), install `mddarmawan.bloodoas-vscode` from the Marketplace, and verify the listing URL.
+- [ ] **Manual (Visual Studio Marketplace publisher and Microsoft account):** confirm publisher `mddarmawan` exists, upload the VSIX manually or configure GitHub Actions OIDC Trusted Publishing for `mddarmawan/bloodoas` workflow `vscode-extension.yml`, dispatch `vscode-extension` with `publish=true` (no PAT secret needed), install `mddarmawan.bloodoas-vscode` from the Marketplace, and verify the listing URL.
 - [ ] **Manual (Open VSX account and token `OVSX_PAT`):** confirm namespace `mddarmawan`, run `npx --yes ovsx verify-pat mddarmawan -p "$OVSX_PAT"`, publish `bloodoas-vscode-0.21.0.vsix` with `npx --yes ovsx publish -p "$OVSX_PAT" bloodoas-vscode-0.21.0.vsix`, and verify the Open VSX listing URL.
 - [ ] **Manual (GitHub account with admin access to `mddarmawan/bloodoas`):** publish the action to GitHub Marketplace from the release/action UI, verify <https://github.com/marketplace/actions/bloodoas>, and check the pinned `uses:` example.
 - [ ] **Manual (GitHub account):** verify the repository has the topics `openapi`, `openapi3`, `breaking-changes`, `openapi-specification` and `blood-lang` (or equivalent); the `openapi3` topic is the submission path for APIs.guru awesome-openapi3.
