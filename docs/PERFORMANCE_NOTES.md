@@ -169,3 +169,27 @@ to apply while integrating:
   schema scanning to borrowed views, cutting Stripe check time by about 3.6x and peak RSS from
   about 79 MB to 67 MB, and that release binaries now use `--opt s` (about 0.95 MB) while the
   WASM build uses `--lto full --opt z` (about 572 KB, 209 KB gzip).
+
+## Blood 0.0.30 toolchain upgrade
+
+Measured on 2027-01-02 on the environment above after moving `package.blood` and the locked
+`yaml` dependency from Blood 0.0.28 to 0.0.30. No source files changed. Builds used the same
+commands: default and `--opt s` native binaries, and `scripts/build-wasm.sh` for WASM
+(`--lto full --opt z`).
+
+| Artifact / metric | Blood 0.0.28 | Blood 0.0.30 | Change |
+|---|---:|---:|---:|
+| Native binary, default | 1,429,837 bytes | 1,213,021 bytes | -15.2% |
+| Native binary, `--opt s` | 1,098,471 bytes | 915,095 bytes | -16.7% |
+| WASM | 692,152 bytes | 524,657 bytes | -24.2% |
+| WASM, gzip -9 | 242,258 bytes | 185,752 bytes | -23.3% |
+| Petstore check median (41 runs) | 3.4 ms | 3.3 ms | within noise |
+| Stripe check median (21 runs) | 195.7 ms | 194.1 ms | within noise |
+| Stripe peak RSS (median of 5) | 67.9 MB | 67.7 MB | within noise |
+
+Runs interleaved the two `--opt s` binaries after warmups. Stripe samples ranged from about 190
+to 205 ms and peak RSS from 67.6 to 68.2 MB for both toolchains, so the timing and memory
+differences are noise. Outputs matched byte for byte on all 26 fixture and Stripe pairs across
+text, JSON, SARIF, GitHub and Markdown reports and `fix` YAML, and on the WASM `check_json`,
+`fix_yaml` and `rules_json` exports. `blood test` passed 151 tests, `blood lint` reported 0
+findings, and `cd npm && npm test` passed with the rebuilt WASM.

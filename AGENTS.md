@@ -1,4 +1,5 @@
 This is a Blood package (`package.blood` + `.blood` files).
+Toolchain: Blood 0.0.30 (pinned in `package.blood`). It needs Clang 16+ on x86-64 and Windows ARM64, and upstream Clang 18+ or Apple Clang 17+ on non-Windows AArch64.
 
 Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
 Run `blood check`, `blood lint` and `blood test` after edits. `blood test` runs the sibling `*_tests.blood` files.

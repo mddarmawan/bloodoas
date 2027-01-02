@@ -6,9 +6,9 @@ Compatibility expectations behind these steps are in [`docs/STABILITY.md`](STABI
 ## 0. Before you start
 
 - [ ] Confirm the target version `X.Y.Z` and that `main` is clean and up to date.
-- [ ] Install Blood 0.0.28 (`blood --version`), Clang 16+, Node.js 18+ (Node 24 in the publish
-      job), Python 3, git and `gh`. For the WASM build, install `llvm` and `lld` or make wasm32
-      clang and `wasm-ld` available.
+- [ ] Install Blood 0.0.30 (`blood --version`), Clang 16+ (upstream Clang 18+ or Apple Clang 17+
+      on non-Windows AArch64), Node.js 18+ (Node 24 in the publish job), Python 3, git and `gh`.
+      For the WASM build, install `llvm` and `lld` or make wasm32 clang and `wasm-ld` available.
 - [ ] Put Blood on `PATH` if the installer placed it in `~/.blood/bin`:
 
       export PATH="$HOME/.blood/bin:$PATH"
